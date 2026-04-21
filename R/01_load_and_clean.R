@@ -6,21 +6,29 @@ options(stringsAsFactors = FALSE)
 
 user_lib <- Sys.getenv("R_LIBS_USER")
 if (!nzchar(user_lib)) {
-  user_lib <- file.path(Sys.getenv("USERPROFILE"), "Documents", "R", "win-library", paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = "."))
+  user_lib <- file.path(
+    Sys.getenv("USERPROFILE"),
+    "Documents",
+    "R",
+    "win-library",
+    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
+  )
   Sys.setenv(R_LIBS_USER = user_lib)
 }
+
 if (!dir.exists(user_lib)) {
   dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
 }
+
 .libPaths(c(user_lib, .libPaths()))
 
 required_packages <- c(
+  "Hmisc",
   "dplyr",
   "tidyr",
   "readr",
   "janitor",
   "here",
-  "haven",
   "tibble"
 )
 
@@ -46,20 +54,15 @@ dir.create(here::here("data", "raw"), showWarnings = FALSE, recursive = TRUE)
 dir.create(here::here("data", "processed"), showWarnings = FALSE, recursive = TRUE)
 dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
 
-message("Loading SUPPORT2 dataset from Vanderbilt Biostatistics...")
+message("Loading SUPPORT2 dataset from Vanderbilt Biostatistics via Hmisc...")
 
-support2_url <- "https://hbiostat.org/data/repo/support2.sav"
-temp_sav <- tempfile(fileext = ".sav")
+Hmisc::getHdata("support2")
 
-utils::download.file(
-  url = support2_url,
-  destfile = temp_sav,
-  mode = "wb",
-  quiet = FALSE
-)
+if (!exists("support2")) {
+  stop("support2 was not loaded.")
+}
 
-raw <- haven::read_sav(temp_sav) %>%
-  tibble::as_tibble() %>%
+raw <- tibble::as_tibble(support2) %>%
   janitor::clean_names()
 
 required_columns <- c(
@@ -109,6 +112,8 @@ df_clean <- df %>%
     event = as.integer(death),
     age = as.numeric(age),
     sex = dplyr::case_when(
+      suppressWarnings(as.numeric(as.character(sex))) == 1 ~ "Male",
+      suppressWarnings(as.numeric(as.character(sex))) == 0 ~ "Female",
       tolower(as.character(sex)) %in% c("male", "m") ~ "Male",
       tolower(as.character(sex)) %in% c("female", "f") ~ "Female",
       TRUE ~ NA_character_
