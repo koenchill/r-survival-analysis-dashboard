@@ -1,93 +1,108 @@
-# ─────────────────────────────────────────────────────────────────────────────
 # 05_report_build.R
-# Purpose : Orchestrate the full pipeline and render the Quarto report.
-#           Run this script to execute all analysis steps end-to-end and
-#           produce the final HTML dashboard in docs/.
-# Usage   :
-#   Option A — Run in RStudio: source("R/05_report_build.R")
-#   Option B — From terminal : Rscript R/05_report_build.R
-#   Option C — Manual render : quarto render report/final_report.qmd
-# ─────────────────────────────────────────────────────────────────────────────
+# Purpose : Validate required analysis outputs and render the final Quarto report.
 
-library(here)
+options(stringsAsFactors = FALSE)
 
-cat("
-╔══════════════════════════════════════════════════════════════╗
-║   Clinical Survival Analysis Dashboard — Build Pipeline      ║
-║   Dataset: SUPPORT2 | Vanderbilt Biostatistics               ║
-╚══════════════════════════════════════════════════════════════╝
-\n")
-
-# ── Helper: timed step runner ─────────────────────────────────────────────────
-run_step <- function(step_num, script_name, description) {
-  cat(sprintf("\n[Step %d] %s\n", step_num, description))
-  cat(rep("─", 60), "\n", sep = "")
-  start_time <- proc.time()
-
-  tryCatch(
-    source(here("R", script_name)),
-    error = function(e) {
-      cat(sprintf("\n✗ ERROR in %s:\n  %s\n", script_name, conditionMessage(e)))
-      stop(e)
-    }
+user_lib <- Sys.getenv("R_LIBS_USER")
+if (!nzchar(user_lib)) {
+  user_lib <- file.path(
+    Sys.getenv("USERPROFILE"),
+    "Documents",
+    "R",
+    "win-library",
+    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
   )
-
-  elapsed <- round((proc.time() - start_time)[["elapsed"]], 1)
-  cat(sprintf("\n✓ Step %d complete in %.1f seconds\n", step_num, elapsed))
+  Sys.setenv(R_LIBS_USER = user_lib)
 }
 
-# ── Pipeline execution ────────────────────────────────────────────────────────
-pipeline_start <- proc.time()
+if (!dir.exists(user_lib)) {
+  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+}
 
-run_step(1, "00_session_info.R",        "Capture session info")
-run_step(2, "01_load_and_clean.R",       "Load and clean SUPPORT2 data")
-run_step(3, "02_exploratory_analysis.R", "Build exploratory plots (8 charts)")
-run_step(4, "03_survival_models.R",      "Fit survival models (KM + Cox)")
-run_step(5, "04_visualization_polish.R", "Generate polished final charts")
+.libPaths(c(user_lib, .libPaths()))
 
-# ── Render Quarto report ──────────────────────────────────────────────────────
-cat("\n[Step 6] Render Quarto report to docs/\n")
-cat(rep("─", 60), "\n", sep = "")
+required_packages <- c(
+  "here",
+  "quarto",
+  "readr"
+)
 
-# Check if quarto CLI is available
-quarto_available <- nchar(Sys.which("quarto")) > 0
-
-if (quarto_available) {
-  result <- system(
-    paste(
-      "quarto render",
-      here("report", "final_report.qmd"),
-      "--output-dir", here("docs")
-    ),
-    intern = TRUE
-  )
-  cat(paste(result, collapse = "\n"), "\n")
-  cat("✓ Report rendered to docs/final_report.html\n")
-} else {
-  # Fallback: use quarto R package if installed
-  if (requireNamespace("quarto", quietly = TRUE)) {
-    quarto::quarto_render(
-      input      = here("report", "final_report.qmd"),
-      output_dir = here("docs")
+install_if_missing <- function(packages) {
+  installed <- rownames(installed.packages())
+  missing_packages <- packages[!packages %in% installed]
+  if (length(missing_packages) > 0) {
+    install.packages(
+      missing_packages,
+      repos = "https://cloud.r-project.org",
+      lib = user_lib
     )
-    cat("✓ Report rendered via quarto R package\n")
-  } else {
-    cat("⚠ Quarto not found. To render manually:\n")
-    cat("  1. Install Quarto from https://quarto.org/docs/get-started/\n")
-    cat("  2. Run: quarto render report/final_report.qmd --output-dir docs\n")
-    cat("  — OR —\n")
-    cat("  install.packages('quarto')\n")
-    cat("  quarto::quarto_render('report/final_report.qmd', output_dir = 'docs')\n")
   }
 }
 
-# ── Total time ────────────────────────────────────────────────────────────────
-total_time <- round((proc.time() - pipeline_start)[["elapsed"]], 1)
+install_if_missing(required_packages)
+invisible(lapply(required_packages, library, character.only = TRUE))
 
-cat(sprintf("
-╔══════════════════════════════════════════════════════════════╗
-║   Pipeline complete in %.1f seconds                          
-║   Output: docs/final_report.html                             
-║   To publish: push to GitHub → enable Pages from /docs       
-╚══════════════════════════════════════════════════════════════╝
-\n", total_time))
+dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
+dir.create(here::here("report", "rendered"), showWarnings = FALSE, recursive = TRUE)
+
+required_files <- c(
+  here::here("data", "processed", "support_clean.rds"),
+  here::here("data", "processed", "data_dictionary.csv"),
+  here::here("report", "support_missingness_summary.csv"),
+  here::here("report", "tables", "overall_summary.csv"),
+  here::here("report", "tables", "numeric_summary.csv"),
+  here::here("report", "tables", "categorical_summary.csv"),
+  here::here("report", "tables", "event_summary.csv"),
+  here::here("report", "tables", "km_overall_summary.csv"),
+  here::here("report", "tables", "cox_model_results.csv"),
+  here::here("report", "tables", "cox_ph_assumption_test.csv"),
+  here::here("report", "tables", "cox_top_findings.csv"),
+  here::here("report", "figures", "age_distribution.png"),
+  here::here("report", "figures", "survival_time_distribution.png"),
+  here::here("report", "figures", "event_distribution.png"),
+  here::here("report", "figures", "km_overall_curve_polished.png"),
+  here::here("report", "figures", "cox_hazard_ratio_plot.png"),
+  here::here("report", "final_report.qmd")
+)
+
+missing_files <- required_files[!file.exists(required_files)]
+
+if (length(missing_files) > 0) {
+  stop(
+    paste(
+      "The following required files are missing:",
+      paste(missing_files, collapse = "\n")
+    )
+  )
+}
+
+report_qmd <- here::here("report", "final_report.qmd")
+output_dir <- here::here("report", "rendered")
+
+render_result <- quarto::quarto_render(
+  input = report_qmd,
+  output_dir = output_dir,
+  execute_dir = here::here(),
+  quiet = FALSE
+)
+
+rendered_files <- list.files(
+  output_dir,
+  full.names = TRUE
+)
+
+render_log <- c(
+  "Script 05 report build completed successfully.",
+  paste("Report source:", report_qmd),
+  paste("Output directory:", output_dir),
+  paste("Rendered files:", paste(basename(rendered_files), collapse = ", "))
+)
+
+writeLines(
+  render_log,
+  con = here::here("report", "report_build_log.txt")
+)
+
+message("Final report rendered successfully.")
+message("Rendered files saved to report/rendered")
+message("Script 05 complete.")
