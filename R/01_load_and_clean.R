@@ -1,16 +1,18 @@
 # 01_load_and_clean.R
-# Purpose : Load the SUPPORT2 clinical dataset from Vanderbilt Biostatistics,
-#           sample 1,500 patients, clean and encode variables, and save a
-#           processed file for downstream scripts.
-# Dataset : SUPPORT2 — Study to Understand Prognoses and Preferences for
-#           Outcomes and Risks of Treatments
-# Source  : https://hbiostat.org/data/repo/support2.sav
-# Output  : data/raw/support2_raw.rds
-#           data/processed/support_clean.rds
-#           data/processed/data_dictionary.csv
-#           report/load_clean_log.txt
+# Purpose : Load the SUPPORT2 clinical dataset, sample 1,500 patients,
+# clean and encode variables, and save processed outputs.
 
 options(stringsAsFactors = FALSE)
+
+user_lib <- Sys.getenv("R_LIBS_USER")
+if (!nzchar(user_lib)) {
+  user_lib <- file.path(Sys.getenv("USERPROFILE"), "Documents", "R", "win-library", paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = "."))
+  Sys.setenv(R_LIBS_USER = user_lib)
+}
+if (!dir.exists(user_lib)) {
+  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+}
+.libPaths(c(user_lib, .libPaths()))
 
 required_packages <- c(
   "dplyr",
@@ -23,9 +25,14 @@ required_packages <- c(
 )
 
 install_if_missing <- function(packages) {
-  missing_packages <- packages[!packages %in% rownames(installed.packages())]
+  installed <- rownames(installed.packages())
+  missing_packages <- packages[!packages %in% installed]
   if (length(missing_packages) > 0) {
-    install.packages(missing_packages, repos = "https://cloud.r-project.org")
+    install.packages(
+      missing_packages,
+      repos = "https://cloud.r-project.org",
+      lib = user_lib
+    )
   }
 }
 
@@ -183,23 +190,10 @@ patient_summary <- c(
   sprintf("Rows removed for missing or invalid survival outcome: %s", rows_removed),
   sprintf("Deaths: %s", sum(df_clean$event == 1, na.rm = TRUE)),
   sprintf("Censored: %s", sum(df_clean$event == 0, na.rm = TRUE)),
-  sprintf(
-    "Mortality rate: %.1f%%",
-    mean(df_clean$event == 1, na.rm = TRUE) * 100
-  ),
-  sprintf(
-    "Median survival: %.1f days",
-    stats::median(df_clean$survival_time, na.rm = TRUE)
-  ),
-  sprintf(
-    "Age range: %.1f to %.1f years",
-    min(df_clean$age, na.rm = TRUE),
-    max(df_clean$age, na.rm = TRUE)
-  ),
-  sprintf(
-    "Disease groups: %s",
-    nlevels(df_clean$disease_group)
-  )
+  sprintf("Mortality rate: %.1f%%", mean(df_clean$event == 1, na.rm = TRUE) * 100),
+  sprintf("Median survival: %.1f days", stats::median(df_clean$survival_time, na.rm = TRUE)),
+  sprintf("Age range: %.1f to %.1f years", min(df_clean$age, na.rm = TRUE), max(df_clean$age, na.rm = TRUE)),
+  sprintf("Disease groups: %s", nlevels(df_clean$disease_group))
 )
 
 data_dictionary <- tibble::tibble(
