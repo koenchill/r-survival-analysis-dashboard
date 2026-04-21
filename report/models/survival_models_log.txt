@@ -1,0 +1,7 @@
+Script 03 survival modeling completed successfully.
+Rows analyzed for KM overall: 1500
+Rows analyzed for Cox model: 1459
+Covariates used in Cox model: age, sex, disease_group, comorbidities, mean_bp, heart_rate, resp_rate, temperature, sodium, creatinine, wbc
+Overall KM output saved to: C:/r-survival-analysis-dashboard/report/tables/km_overall_summary.csv
+Cox model results saved to: C:/r-survival-analysis-dashboard/report/tables/cox_model_results.csv
+Cox PH test saved to: C:/r-survival-analysis-dashboard/report/tables/cox_ph_assumption_test.csv

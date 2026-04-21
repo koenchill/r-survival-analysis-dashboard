@@ -1,0 +1,50 @@
+Call:
+survival::coxph(formula = cox_formula, data = cox_df)
+
+  n= 1459, number of events= 1005 
+
+                                coef  exp(coef)   se(coef)      z Pr(>|z|)    
+age                        0.0159244  1.0160519  0.0022902  6.953 3.57e-12 ***
+sexFemale                 -0.1023068  0.9027526  0.0647365 -1.580 0.114025    
+disease_groupCHF          -0.4702271  0.6248604  0.1109587 -4.238 2.26e-05 ***
+disease_groupCirrhosis     0.0848553  1.0885595  0.1487557  0.570 0.568384    
+disease_groupColon Cancer  0.5359474  1.7090666  0.1402563  3.821 0.000133 ***
+disease_groupComa          1.0940087  2.9862210  0.1261444  8.673  < 2e-16 ***
+disease_groupCOPD         -0.4078523  0.6650771  0.1182895 -3.448 0.000565 ***
+disease_groupLung Cancer   0.7558662  2.1294552  0.1044972  7.233 4.71e-13 ***
+disease_groupMOSF w/Malig  1.0057338  2.7339126  0.1180747  8.518  < 2e-16 ***
+comorbidities              0.1236342  1.1316018  0.0261616  4.726 2.29e-06 ***
+mean_bp                   -0.0022214  0.9977811  0.0012131 -1.831 0.067087 .  
+heart_rate                 0.0015483  1.0015495  0.0011056  1.400 0.161380    
+resp_rate                  0.0001399  1.0001399  0.0036297  0.039 0.969258    
+temperature               -0.0477221  0.9533987  0.0279275 -1.709 0.087491 .  
+sodium                    -0.0022681  0.9977344  0.0055838 -0.406 0.684596    
+creatinine                 0.0275018  1.0278835  0.0193911  1.418 0.156111    
+wbc                        0.0007055  1.0007058  0.0031118  0.227 0.820639    
+---
+Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
+
+                          exp(coef) exp(-coef) lower .95 upper .95
+age                          1.0161     0.9842    1.0115    1.0206
+sexFemale                    0.9028     1.1077    0.7952    1.0249
+disease_groupCHF             0.6249     1.6004    0.5027    0.7767
+disease_groupCirrhosis       1.0886     0.9186    0.8133    1.4570
+disease_groupColon Cancer    1.7091     0.5851    1.2983    2.2498
+disease_groupComa            2.9862     0.3349    2.3321    3.8238
+disease_groupCOPD            0.6651     1.5036    0.5275    0.8386
+disease_groupLung Cancer     2.1295     0.4696    1.7351    2.6135
+disease_groupMOSF w/Malig    2.7339     0.3658    2.1691    3.4458
+comorbidities                1.1316     0.8837    1.0750    1.1911
+mean_bp                      0.9978     1.0022    0.9954    1.0002
+heart_rate                   1.0015     0.9985    0.9994    1.0037
+resp_rate                    1.0001     0.9999    0.9931    1.0073
+temperature                  0.9534     1.0489    0.9026    1.0070
+sodium                       0.9977     1.0023    0.9869    1.0087
+creatinine                   1.0279     0.9729    0.9896    1.0677
+wbc                          1.0007     0.9993    0.9946    1.0068
+
+Concordance= 0.655  (se = 0.009 )
+Likelihood ratio test= 265.2  on 17 df,   p=<2e-16
+Wald test            = 281.1  on 17 df,   p=<2e-16
+Score (logrank) test = 295  on 17 df,   p=<2e-16
+
