@@ -1,290 +1,362 @@
-# ─────────────────────────────────────────────────────────────────────────────
 # 02_exploratory_analysis.R
-# Purpose : Build all exploratory visualizations using ggplot2 and extensions.
-#           Covers: bar charts, histograms, density plots, boxplots,
-#           scatter plots, facet grids, ggdist half-violins, ggrepel labels,
-#           ggtext formatted titles, and theme customization.
-# Input   : data/processed/support_clean.rds
-# Output  : output/plots/01_*.png through output/plots/08_*.png
-# ─────────────────────────────────────────────────────────────────────────────
+# Purpose : Load cleaned SUPPORT2 data, generate exploratory summaries,
+#           create baseline plots, and save outputs for downstream analysis.
 
-library(tidyverse)
-library(ggrepel)
-library(ggdist)
-library(ggtext)
-library(gghighlight)
-library(patchwork)
-library(scales)
-library(here)
+options(stringsAsFactors = FALSE)
 
-# ── 0. Load data and set shared theme ────────────────────────────────────────
-df <- readRDS(here("data", "processed", "support_clean.rds"))
+user_lib <- Sys.getenv("R_LIBS_USER")
+if (!nzchar(user_lib)) {
+  user_lib <- file.path(
+    Sys.getenv("USERPROFILE"),
+    "Documents",
+    "R",
+    "win-library",
+    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
+  )
+  Sys.setenv(R_LIBS_USER = user_lib)
+}
 
-# Project-wide plot theme — clean, publication-ready
-theme_clinical <- function(base_size = 13) {
-  theme_minimal(base_size = base_size) +
-    theme(
-      plot.title      = element_markdown(face = "bold", size = base_size + 2,
-                                         margin = margin(b = 6)),
-      plot.subtitle   = element_text(color = "grey40", size = base_size - 1,
-                                     margin = margin(b = 10)),
-      plot.caption    = element_text(color = "grey55", size = 9, hjust = 0),
-      axis.title      = element_text(size = base_size - 1, color = "grey30"),
-      axis.text       = element_text(size = base_size - 2, color = "grey30"),
-      panel.grid.minor = element_blank(),
-      panel.grid.major = element_line(color = "grey90", linewidth = 0.4),
-      legend.position = "bottom",
-      legend.title    = element_text(size = base_size - 2),
-      plot.margin     = margin(16, 16, 16, 16)
+if (!dir.exists(user_lib)) {
+  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+}
+
+.libPaths(c(user_lib, .libPaths()))
+
+required_packages <- c(
+  "dplyr",
+  "readr",
+  "ggplot2",
+  "here",
+  "tibble",
+  "tidyr"
+)
+
+install_if_missing <- function(packages) {
+  installed <- rownames(installed.packages())
+  missing_packages <- packages[!packages %in% installed]
+  if (length(missing_packages) > 0) {
+    install.packages(
+      missing_packages,
+      repos = "https://cloud.r-project.org",
+      lib = user_lib
     )
+  }
 }
 
-# Color palette — accessible, clinical feel
-clr_event   <- "#C0392B"   # red    = died
-clr_censor  <- "#2980B9"   # blue   = censored / survived
-clr_palette <- c("#2C3E50", "#E74C3C", "#27AE60", "#F39C12",
-                 "#8E44AD", "#16A085", "#D35400", "#2980B9")
+install_if_missing(required_packages)
+invisible(lapply(required_packages, library, character.only = TRUE))
 
-save_plot <- function(p, filename, w = 10, h = 6.5) {
-  ggsave(
-    filename = here("output", "plots", filename),
-    plot     = p,
-    width    = w,
-    height   = h,
-    dpi      = 180,
-    bg       = "white"
-  )
-  message(paste("✓ Saved:", filename))
+dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
+dir.create(here::here("report", "figures"), showWarnings = FALSE, recursive = TRUE)
+dir.create(here::here("report", "tables"), showWarnings = FALSE, recursive = TRUE)
+
+input_file <- here::here("data", "processed", "support_clean.rds")
+
+if (!file.exists(input_file)) {
+  stop("Processed dataset not found at data/processed/support_clean.rds")
 }
 
-# ── PLOT 1: Bar chart — Patient count by disease group ────────────────────────
-p1 <- df %>%
-  count(disease_group, event_label = ifelse(event == 1, "Died", "Censored")) %>%
-  # fallback if above doesn't parse: group_by disease_group and count
-  { df %>%
-      mutate(outcome = factor(event, labels = c("Survived / Censored", "Died"))) %>%
-      count(disease_group, outcome) } %>%
-  mutate(disease_group = fct_reorder(disease_group, n, sum)) %>%
-  ggplot(aes(x = disease_group, y = n, fill = outcome)) +
-  geom_col(width = 0.7, alpha = 0.9) +
-  geom_text(aes(label = n), position = position_stack(vjust = 0.5),
-            size = 3.2, color = "white", fontface = "bold") +
-  scale_fill_manual(values = c("Survived / Censored" = clr_censor,
-                                "Died"                = clr_event)) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
-  coord_flip() +
-  labs(
-    title    = "**Patient Distribution by Primary Diagnosis**",
-    subtitle = "Stacked by survival outcome — color indicates death vs. censoring",
-    x        = NULL,
-    y        = "Number of Patients",
-    fill     = "Outcome",
-    caption  = "Source: SUPPORT2 dataset — Vanderbilt Biostatistics | n = 1,500"
-  ) +
-  theme_clinical()
+df <- readRDS(input_file)
 
-save_plot(p1, "01_bar_disease_group.png")
+if (nrow(df) == 0) {
+  stop("The cleaned dataset is empty.")
+}
 
-# ── PLOT 2: Histogram — Distribution of survival time ────────────────────────
-median_surv <- median(df$survival_time, na.rm = TRUE)
+numeric_vars <- c(
+  "survival_time",
+  "event",
+  "age",
+  "comorbidities",
+  "education_yrs",
+  "tiss_score",
+  "mean_bp",
+  "heart_rate",
+  "resp_rate",
+  "temperature",
+  "sodium",
+  "creatinine",
+  "wbc",
+  "crude_risk_score"
+)
 
-p2 <- df %>%
-  ggplot(aes(x = survival_time)) +
-  geom_histogram(aes(fill = after_stat(x > median_surv)),
-                 bins = 40, color = "white", linewidth = 0.2, alpha = 0.85) +
-  geom_vline(xintercept = median_surv, linetype = "dashed",
-             color = "#E74C3C", linewidth = 0.9) +
-  annotate("text",
-           x     = median_surv + 20,
-           y     = Inf,
-           label = paste0("Median: ", round(median_surv), " days"),
-           vjust = 1.5, hjust = 0, color = "#E74C3C",
-           size  = 3.8, fontface = "bold") +
-  scale_fill_manual(values = c("FALSE" = "#2980B9", "TRUE" = "#27AE60"),
-                    labels  = c("Below median", "Above median"),
-                    name    = "Survival vs. Median") +
-  scale_x_continuous(labels = comma) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
-  labs(
-    title    = "**Distribution of Patient Survival Time**",
-    subtitle = "Days from study entry to death or last follow-up",
-    x        = "Survival Time (days)",
-    y        = "Number of Patients",
-    caption  = "Source: SUPPORT2 | Dashed line = median survival"
-  ) +
-  theme_clinical()
+categorical_vars <- c(
+  "sex",
+  "disease_group",
+  "income",
+  "age_group"
+)
 
-save_plot(p2, "02_histogram_survival_time.png")
+numeric_vars <- intersect(numeric_vars, names(df))
+categorical_vars <- intersect(categorical_vars, names(df))
 
-# ── PLOT 3: Density plot — Survival time by event status ─────────────────────
-p3 <- df %>%
-  mutate(outcome = factor(event, labels = c("Censored (Survived)", "Died"))) %>%
-  ggplot(aes(x = survival_time, fill = outcome, color = outcome)) +
-  geom_density(alpha = 0.4, linewidth = 0.8) +
-  scale_fill_manual(values  = c("Censored (Survived)" = clr_censor,
-                                 "Died"                = clr_event)) +
-  scale_color_manual(values = c("Censored (Survived)" = clr_censor,
-                                 "Died"                = clr_event)) +
-  scale_x_continuous(labels = comma) +
-  labs(
-    title    = "**Survival Time Distribution by Outcome**",
-    subtitle = "Density curves reveal how death and censoring differ in timing",
-    x        = "Survival Time (days)",
-    y        = "Density",
-    fill     = "Outcome",
-    color    = "Outcome",
-    caption  = "Source: SUPPORT2 | Curves normalized — area sums to 1 per group"
-  ) +
-  theme_clinical()
-
-save_plot(p3, "03_density_survival_by_outcome.png")
-
-# ── PLOT 4: ggdist half-violin + dots — Age by event status ──────────────────
-# More informative than a boxplot; shows full distribution shape
-p4 <- df %>%
-  mutate(outcome = factor(event, labels = c("Censored", "Died"))) %>%
-  ggplot(aes(x = outcome, y = age, fill = outcome, color = outcome)) +
-  stat_halfeye(
-    adjust  = 0.8,
-    width   = 0.6,
-    justification = -0.2,
-    .width  = 0,
-    point_colour = NA,
-    alpha   = 0.7
-  ) +
-  geom_boxplot(
-    width       = 0.15,
-    outlier.shape = NA,
-    alpha       = 0.5,
-    color       = "grey30"
-  ) +
-  stat_dots(
-    side       = "left",
-    dotsize    = 0.4,
-    justification = 1.1,
-    binwidth   = 1.5,
-    alpha      = 0.4
-  ) +
-  scale_fill_manual(values  = c("Censored" = clr_censor, "Died" = clr_event)) +
-  scale_color_manual(values = c("Censored" = clr_censor, "Died" = clr_event)) +
-  labs(
-    title    = "**Patient Age Distribution by Survival Outcome**",
-    subtitle = "Half-violin shows density; box shows median and IQR; dots show individual patients",
-    x        = "Outcome",
-    y        = "Age (years)",
-    caption  = "Source: SUPPORT2 | Visualization: ggdist"
-  ) +
-  theme_clinical() +
-  theme(legend.position = "none")
-
-save_plot(p4, "04_halfeye_age_by_outcome.png")
-
-# ── PLOT 5: Scatter plot — Age vs. survival time with ggrepel labels ─────────
-# Label outliers: very old patients with very long survival
-outliers <- df %>%
-  filter(age > 80, survival_time > 500) %>%
-  mutate(label = paste0("Age ", round(age), "\n", round(survival_time), " days"))
-
-p5 <- df %>%
-  mutate(outcome = factor(event, labels = c("Censored", "Died"))) %>%
-  ggplot(aes(x = age, y = survival_time, color = outcome)) +
-  geom_point(alpha = 0.35, size = 1.6) +
-  geom_smooth(method = "loess", se = TRUE, linewidth = 1,
-              color = "grey20", fill = "grey80", alpha = 0.3) +
-  geom_label_repel(
-    data        = outliers,
-    aes(label   = label),
-    size        = 3,
-    color       = "grey20",
-    fill        = "white",
-    box.padding = 0.4,
-    max.overlaps = 10,
-    segment.color = "grey50"
-  ) +
-  scale_color_manual(values = c("Censored" = clr_censor, "Died" = clr_event)) +
-  scale_y_continuous(labels = comma) +
-  labs(
-    title    = "**Age vs. Survival Time**",
-    subtitle = "LOESS trend line with 95% CI | Labeled: elderly patients with long survival",
-    x        = "Age at Enrollment (years)",
-    y        = "Survival Time (days)",
-    color    = "Outcome",
-    caption  = "Source: SUPPORT2 | Labels: ggrepel"
-  ) +
-  theme_clinical()
-
-save_plot(p5, "05_scatter_age_vs_survival.png")
-
-# ── PLOT 6: Facet grid — Survival time density by disease group and sex ───────
-p6 <- df %>%
-  mutate(outcome = factor(event, labels = c("Censored", "Died"))) %>%
-  ggplot(aes(x = survival_time, fill = outcome)) +
-  geom_histogram(bins = 25, alpha = 0.75, color = "white", linewidth = 0.1) +
-  facet_grid(sex ~ disease_group, scales = "free_y") +
-  scale_fill_manual(values = c("Censored" = clr_censor, "Died" = clr_event)) +
-  scale_x_continuous(labels = label_number(scale = 1/365, suffix = "yr")) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
-  labs(
-    title    = "**Survival Time by Disease Group and Sex**",
-    subtitle = "Each panel = one disease/sex combination | x-axis in years",
-    x        = "Survival Time",
-    y        = "Count",
-    fill     = "Outcome",
-    caption  = "Source: SUPPORT2 | Panels: ggplot2 facet_grid()"
-  ) +
-  theme_clinical(base_size = 10) +
-  theme(
-    strip.background = element_rect(fill = "grey92", color = NA),
-    strip.text       = element_text(face = "bold", size = 9),
-    panel.spacing    = unit(0.6, "lines")
+overall_summary <- tibble::tibble(
+  metric = c(
+    "row_count",
+    "column_count",
+    "death_count",
+    "censored_count",
+    "mortality_rate_pct",
+    "median_survival_time",
+    "mean_age",
+    "sex_levels",
+    "disease_group_levels"
+  ),
+  value = c(
+    nrow(df),
+    ncol(df),
+    sum(df$event == 1, na.rm = TRUE),
+    sum(df$event == 0, na.rm = TRUE),
+    round(mean(df$event == 1, na.rm = TRUE) * 100, 1),
+    round(median(df$survival_time, na.rm = TRUE), 1),
+    round(mean(df$age, na.rm = TRUE), 1),
+    if ("sex" %in% names(df)) nlevels(df$sex) else NA,
+    if ("disease_group" %in% names(df)) nlevels(df$disease_group) else NA
   )
+)
 
-save_plot(p6, "06_facet_by_disease_and_sex.png", w = 14, h = 8)
+missingness_table <- tibble::tibble(
+  variable = names(df),
+  n_missing = vapply(df, function(x) sum(is.na(x)), numeric(1)),
+  pct_missing = round(vapply(df, function(x) mean(is.na(x)) * 100, numeric(1)), 1)
+) %>%
+  dplyr::arrange(dplyr::desc(pct_missing), variable)
 
-# ── PLOT 7: Comorbidity count bar chart ──────────────────────────────────────
-p7 <- df %>%
-  mutate(
-    outcome      = factor(event, labels = c("Censored", "Died")),
-    comorbidities = factor(pmin(comorbidities, 5),
-                           labels = c("0", "1", "2", "3", "4", "5+"))
+numeric_summary <- do.call(
+  rbind,
+  lapply(numeric_vars, function(v) {
+    x <- df[[v]]
+    tibble::tibble(
+      variable = v,
+      n_non_missing = sum(!is.na(x)),
+      mean = round(mean(x, na.rm = TRUE), 2),
+      sd = round(stats::sd(x, na.rm = TRUE), 2),
+      min = round(min(x, na.rm = TRUE), 2),
+      p25 = round(stats::quantile(x, 0.25, na.rm = TRUE, names = FALSE), 2),
+      median = round(stats::median(x, na.rm = TRUE), 2),
+      p75 = round(stats::quantile(x, 0.75, na.rm = TRUE, names = FALSE), 2),
+      max = round(max(x, na.rm = TRUE), 2)
+    )
+  })
+) %>%
+  tibble::as_tibble()
+
+categorical_summary <- do.call(
+  rbind,
+  lapply(categorical_vars, function(v) {
+    x <- df[[v]]
+    tibble::tibble(
+      variable = v,
+      level = as.character(names(table(x, useNA = "ifany"))),
+      count = as.integer(table(x, useNA = "ifany")),
+      pct = round(as.integer(table(x, useNA = "ifany")) / nrow(df) * 100, 1)
+    )
+  })
+) %>%
+  tibble::as_tibble()
+
+event_by_group <- df %>%
+  dplyr::group_by(event) %>%
+  dplyr::summarise(
+    count = dplyr::n(),
+    pct = round(dplyr::n() / nrow(df) * 100, 1),
+    .groups = "drop"
   ) %>%
-  count(comorbidities, outcome) %>%
-  group_by(comorbidities) %>%
-  mutate(pct = n / sum(n)) %>%
-  ungroup() %>%
-  ggplot(aes(x = comorbidities, y = pct, fill = outcome)) +
-  geom_col(width = 0.65, alpha = 0.9) +
-  geom_text(aes(label = scales::percent(pct, accuracy = 1)),
-            position = position_stack(vjust = 0.5),
-            size = 3.3, color = "white", fontface = "bold") +
-  scale_fill_manual(values = c("Censored" = clr_censor, "Died" = clr_event)) +
-  scale_y_continuous(labels = percent_format(), expand = expansion(mult = c(0, 0.02))) +
-  labs(
-    title    = "**Mortality Rate by Number of Comorbid Conditions**",
-    subtitle = "More comorbidities associate with higher death proportion",
-    x        = "Number of Comorbidities",
-    y        = "Proportion of Patients",
-    fill     = "Outcome",
-    caption  = "Source: SUPPORT2 | 5+ combines all patients with 5 or more conditions"
+  dplyr::mutate(
+    event_label = dplyr::if_else(event == 1, "Died", "Censored")
+  ) %>%
+  dplyr::select(event, event_label, count, pct)
+
+sex_event_summary <- NULL
+if (all(c("sex", "event") %in% names(df))) {
+  sex_event_summary <- df %>%
+    dplyr::group_by(sex, event) %>%
+    dplyr::summarise(count = dplyr::n(), .groups = "drop") %>%
+    dplyr::group_by(sex) %>%
+    dplyr::mutate(pct_within_sex = round(count / sum(count) * 100, 1)) %>%
+    dplyr::ungroup() %>%
+    dplyr::mutate(event_label = dplyr::if_else(event == 1, "Died", "Censored"))
+}
+
+disease_event_summary <- NULL
+if (all(c("disease_group", "event") %in% names(df))) {
+  disease_event_summary <- df %>%
+    dplyr::group_by(disease_group, event) %>%
+    dplyr::summarise(count = dplyr::n(), .groups = "drop") %>%
+    dplyr::group_by(disease_group) %>%
+    dplyr::mutate(pct_within_group = round(count / sum(count) * 100, 1)) %>%
+    dplyr::ungroup() %>%
+    dplyr::mutate(event_label = dplyr::if_else(event == 1, "Died", "Censored"))
+}
+
+readr::write_csv(overall_summary, here::here("report", "tables", "overall_summary.csv"))
+readr::write_csv(missingness_table, here::here("report", "tables", "missingness_table.csv"))
+readr::write_csv(numeric_summary, here::here("report", "tables", "numeric_summary.csv"))
+readr::write_csv(categorical_summary, here::here("report", "tables", "categorical_summary.csv"))
+readr::write_csv(event_by_group, here::here("report", "tables", "event_summary.csv"))
+
+if (!is.null(sex_event_summary)) {
+  readr::write_csv(sex_event_summary, here::here("report", "tables", "sex_event_summary.csv"))
+}
+
+if (!is.null(disease_event_summary)) {
+  readr::write_csv(disease_event_summary, here::here("report", "tables", "disease_event_summary.csv"))
+}
+
+plot_age_hist <- ggplot2::ggplot(df, ggplot2::aes(x = age)) +
+  ggplot2::geom_histogram(bins = 30) +
+  ggplot2::labs(
+    title = "Age Distribution",
+    x = "Age",
+    y = "Count"
   ) +
-  theme_clinical()
+  ggplot2::theme_minimal()
 
-save_plot(p7, "07_comorbidity_mortality_rate.png")
+ggplot2::ggsave(
+  filename = here::here("report", "figures", "age_distribution.png"),
+  plot = plot_age_hist,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
 
-# ── PLOT 8: Patchwork composite summary panel ─────────────────────────────────
-# Combine 3 key charts into one shareable figure
-p8 <- (p2 | p3) / p4 +
-  plot_annotation(
-    title   = "Clinical Overview: SUPPORT2 Patient Cohort",
-    subtitle = "Top row: survival time distribution and density by outcome | Bottom: age by outcome",
-    caption = "Data: SUPPORT2, Vanderbilt Biostatistics | Analysis: R / ggplot2 / ggdist / patchwork",
-    theme   = theme(
-      plot.title    = element_text(size = 15, face = "bold"),
-      plot.subtitle = element_text(size = 11, color = "grey40"),
-      plot.caption  = element_text(size = 9,  color = "grey55")
-    )
+plot_survival_hist <- ggplot2::ggplot(df, ggplot2::aes(x = survival_time)) +
+  ggplot2::geom_histogram(bins = 30) +
+  ggplot2::labs(
+    title = "Survival Time Distribution",
+    x = "Survival Time",
+    y = "Count"
+  ) +
+  ggplot2::theme_minimal()
+
+ggplot2::ggsave(
+  filename = here::here("report", "figures", "survival_time_distribution.png"),
+  plot = plot_survival_hist,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+if ("sex" %in% names(df)) {
+  plot_sex_bar <- ggplot2::ggplot(df, ggplot2::aes(x = sex)) +
+    ggplot2::geom_bar() +
+    ggplot2::labs(
+      title = "Patient Count by Sex",
+      x = "Sex",
+      y = "Count"
+    ) +
+    ggplot2::theme_minimal()
+
+  ggplot2::ggsave(
+    filename = here::here("report", "figures", "sex_distribution.png"),
+    plot = plot_sex_bar,
+    width = 8,
+    height = 5,
+    dpi = 300
   )
+}
 
-save_plot(p8, "08_composite_overview.png", w = 14, h = 10)
+if ("disease_group" %in% names(df)) {
+  disease_counts <- df %>%
+    dplyr::count(disease_group, sort = TRUE)
 
-message("\n── Script 02 complete: 8 plots saved to output/plots/ ─────────────\n")
+  plot_disease_bar <- ggplot2::ggplot(
+    disease_counts,
+    ggplot2::aes(x = stats::reorder(disease_group, n), y = n)
+  ) +
+    ggplot2::geom_col() +
+    ggplot2::coord_flip() +
+    ggplot2::labs(
+      title = "Patient Count by Disease Group",
+      x = "Disease Group",
+      y = "Count"
+    ) +
+    ggplot2::theme_minimal()
+
+  ggplot2::ggsave(
+    filename = here::here("report", "figures", "disease_group_distribution.png"),
+    plot = plot_disease_bar,
+    width = 9,
+    height = 6,
+    dpi = 300
+  )
+}
+
+plot_event_bar <- ggplot2::ggplot(
+  event_by_group,
+  ggplot2::aes(x = event_label, y = count)
+) +
+  ggplot2::geom_col() +
+  ggplot2::labs(
+    title = "Deaths vs Censored Patients",
+    x = "Outcome",
+    y = "Count"
+  ) +
+  ggplot2::theme_minimal()
+
+ggplot2::ggsave(
+  filename = here::here("report", "figures", "event_distribution.png"),
+  plot = plot_event_bar,
+  width = 8,
+  height = 5,
+  dpi = 300
+)
+
+if (all(c("sex", "survival_time") %in% names(df))) {
+  plot_survival_by_sex <- ggplot2::ggplot(
+    df,
+    ggplot2::aes(x = sex, y = survival_time)
+  ) +
+    ggplot2::geom_boxplot() +
+    ggplot2::labs(
+      title = "Survival Time by Sex",
+      x = "Sex",
+      y = "Survival Time"
+    ) +
+    ggplot2::theme_minimal()
+
+  ggplot2::ggsave(
+    filename = here::here("report", "figures", "survival_time_by_sex.png"),
+    plot = plot_survival_by_sex,
+    width = 8,
+    height = 5,
+    dpi = 300
+  )
+}
+
+if (all(c("age", "survival_time", "event") %in% names(df))) {
+  plot_age_vs_survival <- ggplot2::ggplot(
+    df,
+    ggplot2::aes(x = age, y = survival_time, shape = factor(event))
+  ) +
+    ggplot2::geom_point(alpha = 0.7) +
+    ggplot2::labs(
+      title = "Age vs Survival Time",
+      x = "Age",
+      y = "Survival Time",
+      shape = "Event"
+    ) +
+    ggplot2::theme_minimal()
+
+  ggplot2::ggsave(
+    filename = here::here("report", "figures", "age_vs_survival_time.png"),
+    plot = plot_age_vs_survival,
+    width = 8,
+    height = 5,
+    dpi = 300
+  )
+}
+
+log_lines <- c(
+  "Script 02 exploratory analysis completed successfully.",
+  paste("Rows analyzed:", nrow(df)),
+  paste("Columns analyzed:", ncol(df)),
+  paste("Numeric summary rows:", nrow(numeric_summary)),
+  paste("Categorical summary rows:", nrow(categorical_summary)),
+  paste("Figures saved to:", here::here("report", "figures")),
+  paste("Tables saved to:", here::here("report", "tables"))
+)
+
+writeLines(log_lines, con = here::here("report", "exploratory_analysis_log.txt"))
+
+message("Exploratory analysis outputs saved to report/tables and report/figures.")
+message("Script 02 complete.")
