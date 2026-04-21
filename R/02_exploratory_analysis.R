@@ -4,47 +4,8 @@
 
 options(stringsAsFactors = FALSE)
 
-user_lib <- Sys.getenv("R_LIBS_USER")
-if (!nzchar(user_lib)) {
-  user_lib <- file.path(
-    Sys.getenv("USERPROFILE"),
-    "Documents",
-    "R",
-    "win-library",
-    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
-  )
-  Sys.setenv(R_LIBS_USER = user_lib)
-}
-
-if (!dir.exists(user_lib)) {
-  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
-}
-
-.libPaths(c(user_lib, .libPaths()))
-
-required_packages <- c(
-  "dplyr",
-  "readr",
-  "ggplot2",
-  "here",
-  "tibble",
-  "tidyr"
-)
-
-install_if_missing <- function(packages) {
-  installed <- rownames(installed.packages())
-  missing_packages <- packages[!packages %in% installed]
-  if (length(missing_packages) > 0) {
-    install.packages(
-      missing_packages,
-      repos = "https://cloud.r-project.org",
-      lib = user_lib
-    )
-  }
-}
-
-install_if_missing(required_packages)
-invisible(lapply(required_packages, library, character.only = TRUE))
+library(here)
+source(here::here("R", "00_session_info.R"))
 
 dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
 dir.create(here::here("report", "figures"), showWarnings = FALSE, recursive = TRUE)
@@ -162,7 +123,8 @@ event_by_group <- df %>%
     .groups = "drop"
   ) %>%
   dplyr::mutate(
-    event_label = dplyr::if_else(event == 1, "Died", "Censored")
+    event_label = dplyr::if_else(event == 1, "Died", "Censored"),
+    event_label = factor(event_label, levels = c("Censored", "Died"))
   ) %>%
   dplyr::select(event, event_label, count, pct)
 
@@ -203,146 +165,177 @@ if (!is.null(disease_event_summary)) {
 }
 
 plot_age_hist <- ggplot2::ggplot(df, ggplot2::aes(x = age)) +
-  ggplot2::geom_histogram(bins = 30) +
+  ggplot2::geom_histogram(
+    bins = 30,
+    fill = project_palette["Primary Blue"],
+    color = "white"
+  ) +
   ggplot2::labs(
     title = "Age Distribution",
     x = "Age",
     y = "Count"
   ) +
-  ggplot2::theme_minimal()
+  theme_project()
 
-ggplot2::ggsave(
-  filename = here::here("report", "figures", "age_distribution.png"),
-  plot = plot_age_hist,
-  width = 8,
-  height = 5,
-  dpi = 300
+save_project_plot(
+  plot_age_hist,
+  here::here("report", "figures", "age_distribution.png")
 )
 
 plot_survival_hist <- ggplot2::ggplot(df, ggplot2::aes(x = survival_time)) +
-  ggplot2::geom_histogram(bins = 30) +
+  ggplot2::geom_histogram(
+    bins = 30,
+    fill = project_palette["Teal"],
+    color = "white"
+  ) +
   ggplot2::labs(
     title = "Survival Time Distribution",
     x = "Survival Time",
     y = "Count"
   ) +
-  ggplot2::theme_minimal()
+  theme_project()
 
-ggplot2::ggsave(
-  filename = here::here("report", "figures", "survival_time_distribution.png"),
-  plot = plot_survival_hist,
-  width = 8,
-  height = 5,
-  dpi = 300
+save_project_plot(
+  plot_survival_hist,
+  here::here("report", "figures", "survival_time_distribution.png")
 )
 
 if ("sex" %in% names(df)) {
-  plot_sex_bar <- ggplot2::ggplot(df, ggplot2::aes(x = sex)) +
-    ggplot2::geom_bar() +
+  plot_sex_bar <- ggplot2::ggplot(df, ggplot2::aes(x = sex, fill = sex)) +
+    ggplot2::geom_bar(color = "white") +
+    ggplot2::scale_fill_manual(
+      values = c(
+        "Male" = project_palette["Primary Blue"],
+        "Female" = project_palette["Orange"]
+      ),
+      drop = FALSE
+    ) +
     ggplot2::labs(
       title = "Patient Count by Sex",
       x = "Sex",
-      y = "Count"
+      y = "Count",
+      fill = "Sex"
     ) +
-    ggplot2::theme_minimal()
+    theme_project()
 
-  ggplot2::ggsave(
-    filename = here::here("report", "figures", "sex_distribution.png"),
-    plot = plot_sex_bar,
-    width = 8,
-    height = 5,
-    dpi = 300
+  save_project_plot(
+    plot_sex_bar,
+    here::here("report", "figures", "sex_distribution.png")
   )
 }
 
 if ("disease_group" %in% names(df)) {
   disease_counts <- df %>%
-    dplyr::count(disease_group, sort = TRUE)
+    dplyr::count(disease_group, sort = TRUE) %>%
+    dplyr::mutate(disease_group = stats::reorder(disease_group, n))
+
+  disease_fill_values <- rep(unname(project_palette), length.out = nrow(disease_counts))
+  names(disease_fill_values) <- as.character(disease_counts$disease_group)
 
   plot_disease_bar <- ggplot2::ggplot(
     disease_counts,
-    ggplot2::aes(x = stats::reorder(disease_group, n), y = n)
+    ggplot2::aes(x = disease_group, y = n, fill = disease_group)
   ) +
-    ggplot2::geom_col() +
+    ggplot2::geom_col(color = "white", show.legend = FALSE) +
     ggplot2::coord_flip() +
+    ggplot2::scale_fill_manual(values = disease_fill_values) +
     ggplot2::labs(
       title = "Patient Count by Disease Group",
       x = "Disease Group",
       y = "Count"
     ) +
-    ggplot2::theme_minimal()
+    theme_project()
 
-  ggplot2::ggsave(
-    filename = here::here("report", "figures", "disease_group_distribution.png"),
-    plot = plot_disease_bar,
+  save_project_plot(
+    plot_disease_bar,
+    here::here("report", "figures", "disease_group_distribution.png"),
     width = 9,
-    height = 6,
-    dpi = 300
+    height = 6
   )
 }
 
 plot_event_bar <- ggplot2::ggplot(
   event_by_group,
-  ggplot2::aes(x = event_label, y = count)
+  ggplot2::aes(x = event_label, y = count, fill = event_label)
 ) +
-  ggplot2::geom_col() +
+  ggplot2::geom_col(color = "white") +
+  ggplot2::scale_fill_manual(
+    values = c(
+      "Censored" = project_palette["Teal"],
+      "Died" = project_palette["Red"]
+    ),
+    drop = FALSE
+  ) +
   ggplot2::labs(
     title = "Deaths vs Censored Patients",
     x = "Outcome",
-    y = "Count"
+    y = "Count",
+    fill = "Outcome"
   ) +
-  ggplot2::theme_minimal()
+  theme_project()
 
-ggplot2::ggsave(
-  filename = here::here("report", "figures", "event_distribution.png"),
-  plot = plot_event_bar,
-  width = 8,
-  height = 5,
-  dpi = 300
+save_project_plot(
+  plot_event_bar,
+  here::here("report", "figures", "event_distribution.png")
 )
 
 if (all(c("sex", "survival_time") %in% names(df))) {
   plot_survival_by_sex <- ggplot2::ggplot(
     df,
-    ggplot2::aes(x = sex, y = survival_time)
+    ggplot2::aes(x = sex, y = survival_time, fill = sex)
   ) +
-    ggplot2::geom_boxplot() +
+    ggplot2::geom_boxplot(alpha = 0.85) +
+    ggplot2::scale_fill_manual(
+      values = c(
+        "Male" = project_palette["Primary Blue"],
+        "Female" = project_palette["Orange"]
+      ),
+      drop = FALSE
+    ) +
     ggplot2::labs(
       title = "Survival Time by Sex",
       x = "Sex",
-      y = "Survival Time"
+      y = "Survival Time",
+      fill = "Sex"
     ) +
-    ggplot2::theme_minimal()
+    theme_project()
 
-  ggplot2::ggsave(
-    filename = here::here("report", "figures", "survival_time_by_sex.png"),
-    plot = plot_survival_by_sex,
-    width = 8,
-    height = 5,
-    dpi = 300
+  save_project_plot(
+    plot_survival_by_sex,
+    here::here("report", "figures", "survival_time_by_sex.png")
   )
 }
 
 if (all(c("age", "survival_time", "event") %in% names(df))) {
+  df_age_survival <- df %>%
+    dplyr::mutate(
+      outcome_label = dplyr::if_else(event == 1, "Died", "Censored"),
+      outcome_label = factor(outcome_label, levels = c("Censored", "Died"))
+    )
+
   plot_age_vs_survival <- ggplot2::ggplot(
-    df,
-    ggplot2::aes(x = age, y = survival_time, shape = factor(event))
+    df_age_survival,
+    ggplot2::aes(x = age, y = survival_time, color = outcome_label)
   ) +
-    ggplot2::geom_point(alpha = 0.7) +
+    ggplot2::geom_point(alpha = 0.7, size = 2) +
+    ggplot2::scale_color_manual(
+      values = c(
+        "Censored" = project_palette["Teal"],
+        "Died" = project_palette["Red"]
+      ),
+      drop = FALSE
+    ) +
     ggplot2::labs(
       title = "Age vs Survival Time",
       x = "Age",
       y = "Survival Time",
-      shape = "Event"
+      color = "Outcome"
     ) +
-    ggplot2::theme_minimal()
+    theme_project()
 
-  ggplot2::ggsave(
-    filename = here::here("report", "figures", "age_vs_survival_time.png"),
-    plot = plot_age_vs_survival,
-    width = 8,
-    height = 5,
-    dpi = 300
+  save_project_plot(
+    plot_age_vs_survival,
+    here::here("report", "figures", "age_vs_survival_time.png")
   )
 }
 
