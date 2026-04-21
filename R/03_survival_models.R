@@ -4,48 +4,8 @@
 
 options(stringsAsFactors = FALSE)
 
-user_lib <- Sys.getenv("R_LIBS_USER")
-if (!nzchar(user_lib)) {
-  user_lib <- file.path(
-    Sys.getenv("USERPROFILE"),
-    "Documents",
-    "R",
-    "win-library",
-    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
-  )
-  Sys.setenv(R_LIBS_USER = user_lib)
-}
-
-if (!dir.exists(user_lib)) {
-  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
-}
-
-.libPaths(c(user_lib, .libPaths()))
-
-required_packages <- c(
-  "survival",
-  "survminer",
-  "dplyr",
-  "readr",
-  "broom",
-  "here",
-  "tibble"
-)
-
-install_if_missing <- function(packages) {
-  installed <- rownames(installed.packages())
-  missing_packages <- packages[!packages %in% installed]
-  if (length(missing_packages) > 0) {
-    install.packages(
-      missing_packages,
-      repos = "https://cloud.r-project.org",
-      lib = user_lib
-    )
-  }
-}
-
-install_if_missing(required_packages)
-invisible(lapply(required_packages, library, character.only = TRUE))
+library(here)
+source(here::here("R", "00_session_info.R"))
 
 dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
 dir.create(here::here("report", "tables"), showWarnings = FALSE, recursive = TRUE)
@@ -66,6 +26,7 @@ if (nrow(df) == 0) {
 
 required_cols <- c("survival_time", "event")
 missing_required <- setdiff(required_cols, names(df))
+
 if (length(missing_required) > 0) {
   stop(
     paste(
@@ -104,6 +65,9 @@ plot_km_overall <- survminer::ggsurvplot(
   risk.table = TRUE,
   conf.int = TRUE,
   pval = FALSE,
+  palette = project_palette["Primary Blue"],
+  ggtheme = theme_project(),
+  risk.table.height = 0.22,
   title = "Kaplan Meier Overall Survival Curve",
   xlab = "Time",
   ylab = "Survival Probability"
@@ -114,20 +78,31 @@ ggplot2::ggsave(
   plot = plot_km_overall$plot,
   width = 8,
   height = 6,
-  dpi = 300
+  dpi = 300,
+  bg = "white"
 )
 
 sex_logrank <- NULL
-sex_cox <- NULL
 
 if ("sex" %in% names(df) && !all(is.na(df$sex))) {
   df_sex <- df %>%
     dplyr::filter(!is.na(sex))
 
   if (nrow(df_sex) > 0 && length(unique(df_sex$sex)) > 1) {
-    surv_object_sex <- survival::Surv(df_sex$survival_time, df_sex$event)
+    surv_object_sex <- survival::Surv(
+      time = df_sex$survival_time,
+      event = df_sex$event
+    )
 
     km_sex <- survival::survfit(surv_object_sex ~ sex, data = df_sex)
+
+    sex_levels <- levels(droplevels(df_sex$sex))
+    sex_palette <- c(
+      "Male" = project_palette["Primary Blue"],
+      "Female" = project_palette["Orange"]
+    )
+
+    sex_palette <- sex_palette[sex_levels]
 
     plot_km_sex <- survminer::ggsurvplot(
       fit = km_sex,
@@ -135,9 +110,13 @@ if ("sex" %in% names(df) && !all(is.na(df$sex))) {
       risk.table = TRUE,
       conf.int = TRUE,
       pval = TRUE,
+      palette = unname(sex_palette),
+      ggtheme = theme_project(),
+      risk.table.height = 0.22,
       title = "Kaplan Meier Survival Curve by Sex",
       xlab = "Time",
-      ylab = "Survival Probability"
+      ylab = "Survival Probability",
+      legend.title = "Sex"
     )
 
     ggplot2::ggsave(
@@ -145,7 +124,8 @@ if ("sex" %in% names(df) && !all(is.na(df$sex))) {
       plot = plot_km_sex$plot,
       width = 8,
       height = 6,
-      dpi = 300
+      dpi = 300,
+      bg = "white"
     )
 
     sex_logrank_fit <- survival::survdiff(surv_object_sex ~ sex, data = df_sex)
@@ -200,13 +180,10 @@ cox_formula <- stats::as.formula(
 )
 
 cox_model <- survival::coxph(cox_formula, data = cox_df)
-
 cox_summary <- summary(cox_model)
 
 cox_results <- broom::tidy(cox_model, exponentiate = TRUE, conf.int = TRUE) %>%
-  dplyr::mutate(
-    model = "multivariable_cox"
-  ) %>%
+  dplyr::mutate(model = "multivariable_cox") %>%
   dplyr::select(
     model,
     term,
@@ -234,7 +211,10 @@ capture.output(
 
 cox_ph_test <- survival::cox.zph(cox_model)
 
-cox_ph_results <- tibble::as_tibble(as.data.frame(cox_ph_test$table), rownames = "term")
+cox_ph_results <- tibble::as_tibble(
+  as.data.frame(cox_ph_test$table),
+  rownames = "term"
+)
 
 readr::write_csv(
   cox_ph_results,
