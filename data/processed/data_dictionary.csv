@@ -1,0 +1,19 @@
+variable,type,description,example_values
+survival_time,numeric,Days from study entry to death or censoring,"498, 4, 689"
+event,integer,"Death indicator, 1 equals died and 0 equals censored","1, 1, 0"
+age,numeric,Patient age in years at enrollment,"63.29, 79.66, 74.48"
+sex,factor,Patient sex,Male | Female
+disease_group,factor,Primary diagnosis group at admission,ARF/MOSF w/Sepsis | CHF | Cirrhosis
+comorbidities,numeric,Number of comorbid conditions,"5, 2, 3"
+education_yrs,numeric,Years of formal education,"19, 12, 12"
+income,factor,Household income category,$11-$25k | $25-$50k | >$50k
+tiss_score,numeric,Therapeutic Intervention Scoring System value,"27, 46, 22.33"
+mean_bp,numeric,Mean arterial blood pressure in mmHg,"63, 108, 73"
+heart_rate,numeric,Heart rate in beats per minute,"80, 125, 70"
+resp_rate,numeric,Respiratory rate in breaths per minute,"14, 0, 28"
+temperature,numeric,Body temperature,"36.8, 38.5, 36"
+sodium,numeric,Serum sodium,"135, 140, 142"
+creatinine,numeric,Serum creatinine,"5.9, 1.8, 1.4"
+wbc,numeric,White blood cell count,"5.6, 7.4, 7.5"
+age_group,factor,Derived age category,<50 | 50-64 | 65-74
+crude_risk_score,numeric,"Derived crude risk score based on comorbidities, creatinine, and mean blood pressure","5.67, -0.73, 1"

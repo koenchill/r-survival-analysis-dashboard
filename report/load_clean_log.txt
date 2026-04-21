@@ -1,0 +1,11 @@
+SUPPORT2 load and clean completed successfully.
+Raw rows: 9105
+Sampled rows: 1500
+Final rows: 1500
+Rows removed for missing or invalid survival outcome: 0
+Deaths: 1032
+Censored: 468
+Mortality rate: 68.8%
+Median survival: 249.5 days
+Age range: 18.2 to 100.8 years
+Disease groups: 8
