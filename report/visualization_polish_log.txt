@@ -1,0 +1,5 @@
+Script 04 visualization polish completed successfully.
+Polished overall KM figure: C:/r-survival-analysis-dashboard/report/figures/km_overall_curve_polished.png
+Polished sex KM figure: C:/r-survival-analysis-dashboard/report/figures/km_survival_by_sex_polished.png
+Cox hazard ratio figure: C:/r-survival-analysis-dashboard/report/figures/cox_hazard_ratio_plot.png
+Top findings table: C:/r-survival-analysis-dashboard/report/tables/cox_top_findings.csv
