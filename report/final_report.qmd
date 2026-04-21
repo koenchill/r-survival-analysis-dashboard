@@ -24,5 +24,9 @@ library(readr)
 library(dplyr)
 library(here)
 
-overall_summary <- readr::read_csv(here::here("report", "tables", "overall_summary.csv"), show_col_types = FALSE)
+overall_summary <- readr::read_csv(
+  here::here("report", "tables", "overall_summary.csv"),
+  show_col_types = FALSE
+)
+
 overall_summary
