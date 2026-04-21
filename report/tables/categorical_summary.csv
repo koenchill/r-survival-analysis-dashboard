@@ -1,0 +1,20 @@
+variable,level,count,pct
+sex,Male,827,55.1
+sex,Female,673,44.9
+disease_group,ARF/MOSF w/Sepsis,575,38.3
+disease_group,CHF,232,15.5
+disease_group,Cirrhosis,90,6
+disease_group,Colon Cancer,75,5
+disease_group,Coma,104,6.9
+disease_group,COPD,166,11.1
+disease_group,Lung Cancer,151,10.1
+disease_group,MOSF w/Malig,107,7.1
+income,$11-$25k,249,16.6
+income,$25-$50k,162,10.8
+income,>$50k,141,9.4
+income,under $11k,447,29.8
+income,NA,501,33.4
+age_group,<50,287,19.1
+age_group,50-64,459,30.6
+age_group,65-74,412,27.5
+age_group,75+,342,22.8

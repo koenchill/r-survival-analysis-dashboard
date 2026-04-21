@@ -1,0 +1,10 @@
+metric,value
+row_count,1500
+column_count,18
+death_count,1032
+censored_count,468
+mortality_rate_pct,68.8
+median_survival_time,249.5
+mean_age,63.1
+sex_levels,2
+disease_group_levels,8

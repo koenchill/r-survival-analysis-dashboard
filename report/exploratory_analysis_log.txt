@@ -1,0 +1,7 @@
+Script 02 exploratory analysis completed successfully.
+Rows analyzed: 1500
+Columns analyzed: 18
+Numeric summary rows: 14
+Categorical summary rows: 19
+Figures saved to: C:/r-survival-analysis-dashboard/report/figures
+Tables saved to: C:/r-survival-analysis-dashboard/report/tables

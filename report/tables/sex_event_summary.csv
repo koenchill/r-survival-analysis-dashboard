@@ -1,0 +1,5 @@
+sex,event,count,pct_within_sex,event_label
+Male,0,235,28.4,Censored
+Male,1,592,71.6,Died
+Female,0,233,34.6,Censored
+Female,1,440,65.4,Died

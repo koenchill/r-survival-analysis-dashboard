@@ -1,0 +1,17 @@
+disease_group,event,count,pct_within_group,event_label
+ARF/MOSF w/Sepsis,0,230,40,Censored
+ARF/MOSF w/Sepsis,1,345,60,Died
+CHF,0,88,37.9,Censored
+CHF,1,144,62.1,Died
+Cirrhosis,0,33,36.7,Censored
+Cirrhosis,1,57,63.3,Died
+Colon Cancer,0,10,13.3,Censored
+Colon Cancer,1,65,86.7,Died
+Coma,0,22,21.2,Censored
+Coma,1,82,78.8,Died
+COPD,0,66,39.8,Censored
+COPD,1,100,60.2,Died
+Lung Cancer,0,7,4.6,Censored
+Lung Cancer,1,144,95.4,Died
+MOSF w/Malig,0,12,11.2,Censored
+MOSF w/Malig,1,95,88.8,Died
