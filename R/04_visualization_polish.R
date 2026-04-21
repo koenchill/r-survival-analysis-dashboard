@@ -1,257 +1,196 @@
-# ─────────────────────────────────────────────────────────────────────────────
 # 04_visualization_polish.R
-# Purpose : Create final presentation-grade charts using ggplot2 extensions
-#           (ggtext, ggrepel, gghighlight, ggdist, patchwork, ggpubr).
-#           These are the charts that go into the final report and README.
-# Input   : data/processed/support_clean.rds
-#           data/processed/model_objects.rds
-# Output  : output/plots/14_*.png through output/plots/17_*.png
-# ─────────────────────────────────────────────────────────────────────────────
+# Purpose : Create polished survival analysis visuals and summary outputs
+#           from Script 03 model results.
 
-library(tidyverse)
-library(survival)
-library(survminer)
-library(ggtext)
-library(ggrepel)
-library(gghighlight)
-library(ggdist)
-library(ggpubr)
-library(patchwork)
-library(scales)
-library(here)
+options(stringsAsFactors = FALSE)
 
-# ── 0. Load data and models ──────────────────────────────────────────────────
-df      <- readRDS(here("data", "processed", "support_clean.rds"))
-models  <- readRDS(here("data", "processed", "model_objects.rds"))
-
-save_plot <- function(p, filename, w = 11, h = 7) {
-  ggsave(
-    filename = here("output", "plots", filename),
-    plot     = p,
-    width    = w,
-    height   = h,
-    dpi      = 200,
-    bg       = "white"
+user_lib <- Sys.getenv("R_LIBS_USER")
+if (!nzchar(user_lib)) {
+  user_lib <- file.path(
+    Sys.getenv("USERPROFILE"),
+    "Documents",
+    "R",
+    "win-library",
+    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
   )
-  message(paste("✓ Saved:", filename))
+  Sys.setenv(R_LIBS_USER = user_lib)
 }
 
-# ── PLOT 14: Risk group distribution — ggdist raincloud ──────────────────────
-p14 <- df %>%
-  filter(!is.na(risk_group)) %>%
-  ggplot(aes(x = risk_group, y = survival_time,
-             fill = risk_group, color = risk_group)) +
-  stat_halfeye(
-    adjust = 0.7, width = 0.55, justification = -0.25,
-    .width = c(0.5, 0.9), point_size = 1.5, alpha = 0.75
-  ) +
-  geom_boxplot(
-    width = 0.15, outlier.shape = NA,
-    color = "grey25", alpha = 0.5, linewidth = 0.6
-  ) +
-  scale_fill_manual(values = c(
-    "Low Risk"      = "#27AE60",
-    "Moderate Risk" = "#F39C12",
-    "High Risk"     = "#C0392B"
-  )) +
-  scale_color_manual(values = c(
-    "Low Risk"      = "#27AE60",
-    "Moderate Risk" = "#F39C12",
-    "High Risk"     = "#C0392B"
-  )) +
-  scale_y_continuous(labels = comma) +
-  labs(
-    title    = "**Survival Time Distribution Across Predicted Risk Groups**",
-    subtitle = "Risk groups derived from Cox model linear predictor score<br>
-    <span style='color:#27AE60'>**Low Risk**</span> · 
-    <span style='color:#F39C12'>**Moderate Risk**</span> · 
-    <span style='color:#C0392B'>**High Risk**</span>",
-    x        = "Predicted Risk Group",
-    y        = "Survival Time (days)",
-    caption  = "Source: SUPPORT2 | Visualization: ggdist | Model: Cox PH"
-  ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    plot.title      = element_markdown(face = "bold", size = 15),
-    plot.subtitle   = element_markdown(color = "grey40", size = 11,
-                                       margin = margin(b = 10)),
-    plot.caption    = element_text(color = "grey55", size = 9),
-    legend.position = "none",
-    panel.grid.minor = element_blank(),
-    panel.grid.major.x = element_blank()
-  )
+if (!dir.exists(user_lib)) {
+  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
+}
 
-save_plot(p14, "14_raincloud_risk_groups.png")
+.libPaths(c(user_lib, .libPaths()))
 
-# ── PLOT 15: Creatinine by risk group — gghighlight focus ────────────────────
-creatinine_medians <- df %>%
-  filter(!is.na(risk_group)) %>%
-  group_by(risk_group) %>%
-  summarise(median_creat = median(creatinine, na.rm = TRUE), .groups = "drop")
+required_packages <- c(
+  "survival",
+  "survminer",
+  "dplyr",
+  "readr",
+  "ggplot2",
+  "here",
+  "tibble"
+)
 
-p15_base <- df %>%
-  filter(!is.na(risk_group), !is.na(creatinine)) %>%
-  ggplot(aes(x = creatinine, fill = risk_group)) +
-  geom_histogram(bins = 35, alpha = 0.85, color = "white", linewidth = 0.15) +
-  scale_fill_manual(values = c(
-    "Low Risk"      = "#27AE60",
-    "Moderate Risk" = "#F39C12",
-    "High Risk"     = "#C0392B"
-  )) +
-  scale_x_continuous(limits = c(0, 10), labels = number_format(accuracy = 0.1)) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
-  facet_wrap(~risk_group, ncol = 1, scales = "free_y") +
-  geom_vline(
-    data = creatinine_medians,
-    aes(xintercept = median_creat, color = risk_group),
-    linetype = "dashed", linewidth = 1
-  ) +
-  scale_color_manual(values = c(
-    "Low Risk"      = "#1A7A48",
-    "Moderate Risk" = "#C17D00",
-    "High Risk"     = "#922B21"
-  )) +
-  labs(
-    title    = "**Serum Creatinine Distribution by Risk Group**",
-    subtitle = "Higher creatinine (kidney dysfunction) concentrates in the High Risk group\nDashed line = group median",
-    x        = "Creatinine (mg/dL)",
-    y        = "Number of Patients",
-    caption  = "Source: SUPPORT2 | Creatinine clipped at 10 mg/dL for readability"
-  ) +
-  theme_minimal(base_size = 12) +
-  theme(
-    plot.title       = element_markdown(face = "bold", size = 14),
-    plot.subtitle    = element_text(color = "grey40", size = 10),
-    strip.background = element_rect(fill = "grey92", color = NA),
-    strip.text       = element_text(face = "bold"),
-    legend.position  = "none",
-    panel.grid.minor = element_blank()
-  )
-
-save_plot(p15_base, "15_creatinine_by_risk_group.png", w = 9, h = 9)
-
-# ── PLOT 16: Mean BP vs. Survival colored by risk — ggrepel for extremes ─────
-# Find patients with extreme combinations (high BP + very short survival)
-extremes <- df %>%
-  filter(!is.na(risk_group)) %>%
-  filter(
-    (mean_bp > quantile(mean_bp, 0.95, na.rm = TRUE) |
-     mean_bp < quantile(mean_bp, 0.05, na.rm = TRUE)) &
-    survival_time < 100
-  ) %>%
-  mutate(label = paste0("BP:", round(mean_bp), "\n", round(survival_time), "d"))
-
-p16 <- df %>%
-  filter(!is.na(risk_group)) %>%
-  ggplot(aes(x = mean_bp, y = survival_time, color = risk_group)) +
-  geom_point(alpha = 0.3, size = 1.4) +
-  geom_smooth(aes(group = risk_group), method = "lm", se = FALSE,
-              linewidth = 1.1, alpha = 0.9) +
-  geom_label_repel(
-    data        = extremes,
-    aes(label   = label),
-    size        = 2.8,
-    color       = "grey20",
-    fill        = alpha("white", 0.85),
-    box.padding = 0.4,
-    max.overlaps = 12,
-    segment.color = "grey60"
-  ) +
-  scale_color_manual(values = c(
-    "Low Risk"      = "#27AE60",
-    "Moderate Risk" = "#F39C12",
-    "High Risk"     = "#C0392B"
-  )) +
-  scale_y_continuous(labels = comma) +
-  labs(
-    title    = "**Mean Blood Pressure vs. Survival Time by Risk Group**",
-    subtitle = "Linear trend lines by group | Labeled: extreme BP with short survival",
-    x        = "Mean Arterial Blood Pressure (mmHg)",
-    y        = "Survival Time (days)",
-    color    = "Risk Group",
-    caption  = "Source: SUPPORT2 | Labels: ggrepel | Trend: OLS per group"
-  ) +
-  theme_minimal(base_size = 13) +
-  theme(
-    plot.title      = element_markdown(face = "bold", size = 14),
-    plot.subtitle   = element_text(color = "grey40", size = 10),
-    panel.grid.minor = element_blank(),
-    legend.position = "top"
-  )
-
-save_plot(p16, "16_bp_vs_survival_by_risk.png")
-
-# ── PLOT 17: Publication-ready composite — ggpubr arrangement ─────────────────
-# Mortality rate by age group (for composite)
-p_age_mort <- df %>%
-  filter(!is.na(age_group)) %>%
-  group_by(age_group) %>%
-  summarise(
-    n             = n(),
-    deaths        = sum(event == 1),
-    mortality_pct = deaths / n * 100,
-    .groups = "drop"
-  ) %>%
-  ggplot(aes(x = age_group, y = mortality_pct, fill = age_group)) +
-  geom_col(width = 0.6, alpha = 0.85) +
-  geom_text(aes(label = paste0(round(mortality_pct), "%\n(n=", n, ")")),
-            vjust = -0.3, size = 3.5, color = "grey25", fontface = "bold") +
-  scale_fill_manual(values = c("#4A90D9", "#5BA85A", "#E8A838", "#D95A4A")) +
-  scale_y_continuous(
-    limits = c(0, 100),
-    labels = function(x) paste0(x, "%"),
-    expand = expansion(mult = c(0, 0.1))
-  ) +
-  labs(
-    title   = "Mortality Rate by Age Group",
-    x       = "Age Group",
-    y       = "Mortality (%)",
-    caption = "Source: SUPPORT2"
-  ) +
-  theme_minimal(base_size = 11) +
-  theme(legend.position = "none",
-        panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(),
-        plot.title = element_text(face = "bold"))
-
-# Risk group counts
-p_risk_counts <- df %>%
-  filter(!is.na(risk_group)) %>%
-  mutate(outcome = factor(event, labels = c("Censored", "Died"))) %>%
-  count(risk_group, outcome) %>%
-  ggplot(aes(x = risk_group, y = n, fill = outcome)) +
-  geom_col(width = 0.6, alpha = 0.85) +
-  geom_text(aes(label = n),
-            position = position_stack(vjust = 0.5),
-            color = "white", fontface = "bold", size = 3.5) +
-  scale_fill_manual(values = c("Censored" = "#2980B9", "Died" = "#C0392B")) +
-  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
-  labs(
-    title   = "Outcomes by Predicted Risk Group",
-    x       = "Risk Group",
-    y       = "Patients",
-    fill    = "Outcome",
-    caption = "Source: SUPPORT2"
-  ) +
-  theme_minimal(base_size = 11) +
-  theme(panel.grid.minor = element_blank(),
-        panel.grid.major.x = element_blank(),
-        plot.title = element_text(face = "bold"),
-        legend.position = "bottom")
-
-# Arrange with patchwork
-p17 <- (p_age_mort | p_risk_counts) +
-  plot_annotation(
-    title   = "Patient Risk Profile — SUPPORT2 Cohort",
-    subtitle = "Left: mortality climbs with age | Right: predicted risk aligns with actual outcomes",
-    caption = "Data: SUPPORT2, Vanderbilt Biostatistics | Analysis: R / ggplot2 / patchwork",
-    theme   = theme(
-      plot.title    = element_text(size = 14, face = "bold"),
-      plot.subtitle = element_text(size = 11, color = "grey40"),
-      plot.caption  = element_text(size = 9, color = "grey55")
+install_if_missing <- function(packages) {
+  installed <- rownames(installed.packages())
+  missing_packages <- packages[!packages %in% installed]
+  if (length(missing_packages) > 0) {
+    install.packages(
+      missing_packages,
+      repos = "https://cloud.r-project.org",
+      lib = user_lib
     )
+  }
+}
+
+install_if_missing(required_packages)
+invisible(lapply(required_packages, library, character.only = TRUE))
+
+dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
+dir.create(here::here("report", "figures"), showWarnings = FALSE, recursive = TRUE)
+dir.create(here::here("report", "tables"), showWarnings = FALSE, recursive = TRUE)
+
+input_file <- here::here("data", "processed", "support_clean.rds")
+cox_results_file <- here::here("report", "tables", "cox_model_results.csv")
+
+if (!file.exists(input_file)) {
+  stop("Processed dataset not found at data/processed/support_clean.rds")
+}
+
+if (!file.exists(cox_results_file)) {
+  stop("Cox model results not found at report/tables/cox_model_results.csv")
+}
+
+df <- readRDS(input_file)
+cox_results <- readr::read_csv(cox_results_file, show_col_types = FALSE)
+
+surv_object <- survival::Surv(
+  time = df$survival_time,
+  event = df$event
+)
+
+km_overall <- survival::survfit(surv_object ~ 1, data = df)
+
+plot_km_overall <- survminer::ggsurvplot(
+  fit = km_overall,
+  data = df,
+  risk.table = TRUE,
+  conf.int = TRUE,
+  censor = TRUE,
+  title = "Overall Survival Probability",
+  xlab = "Time",
+  ylab = "Survival Probability",
+  ggtheme = ggplot2::theme_minimal()
+)
+
+ggplot2::ggsave(
+  filename = here::here("report", "figures", "km_overall_curve_polished.png"),
+  plot = plot_km_overall$plot,
+  width = 8,
+  height = 6,
+  dpi = 300
+)
+
+if ("sex" %in% names(df) && !all(is.na(df$sex))) {
+  df_sex <- df %>%
+    dplyr::filter(!is.na(sex))
+
+  if (nrow(df_sex) > 0 && length(unique(df_sex$sex)) > 1) {
+    surv_object_sex <- survival::Surv(df_sex$survival_time, df_sex$event)
+    km_sex <- survival::survfit(surv_object_sex ~ sex, data = df_sex)
+
+    plot_km_sex <- survminer::ggsurvplot(
+      fit = km_sex,
+      data = df_sex,
+      risk.table = TRUE,
+      conf.int = TRUE,
+      pval = TRUE,
+      censor = TRUE,
+      title = "Survival Probability by Sex",
+      xlab = "Time",
+      ylab = "Survival Probability",
+      legend.title = "Sex",
+      ggtheme = ggplot2::theme_minimal()
+    )
+
+    ggplot2::ggsave(
+      filename = here::here("report", "figures", "km_survival_by_sex_polished.png"),
+      plot = plot_km_sex$plot,
+      width = 8,
+      height = 6,
+      dpi = 300
+    )
+  }
+}
+
+cox_plot_data <- cox_results %>%
+  dplyr::filter(!is.na(hazard_ratio), !is.na(lower_ci), !is.na(upper_ci)) %>%
+  dplyr::mutate(
+    term = factor(term, levels = rev(term))
   )
 
-save_plot(p17, "17_composite_risk_profile.png", w = 13, h = 6)
+cox_hr_plot <- ggplot2::ggplot(
+  cox_plot_data,
+  ggplot2::aes(x = hazard_ratio, y = term)
+) +
+  ggplot2::geom_point() +
+  ggplot2::geom_errorbarh(
+    ggplot2::aes(xmin = lower_ci, xmax = upper_ci),
+    height = 0.2
+  ) +
+  ggplot2::geom_vline(xintercept = 1, linetype = "dashed") +
+  ggplot2::labs(
+    title = "Cox Model Hazard Ratios",
+    x = "Hazard Ratio",
+    y = "Model Term"
+  ) +
+  ggplot2::theme_minimal()
 
-message("\n── Script 04 complete: 4 polished plots saved ──────────────────────\n")
+ggplot2::ggsave(
+  filename = here::here("report", "figures", "cox_hazard_ratio_plot.png"),
+  plot = cox_hr_plot,
+  width = 9,
+  height = 6,
+  dpi = 300
+)
+
+top_findings <- cox_results %>%
+  dplyr::filter(!is.na(p_value)) %>%
+  dplyr::arrange(p_value) %>%
+  dplyr::mutate(
+    interpretation = dplyr::case_when(
+      hazard_ratio > 1 ~ "Higher hazard",
+      hazard_ratio < 1 ~ "Lower hazard",
+      TRUE ~ "Neutral"
+    )
+  ) %>%
+  dplyr::select(
+    term,
+    hazard_ratio,
+    lower_ci,
+    upper_ci,
+    p_value,
+    interpretation
+  )
+
+readr::write_csv(
+  top_findings,
+  here::here("report", "tables", "cox_top_findings.csv")
+)
+
+visual_log <- c(
+  "Script 04 visualization polish completed successfully.",
+  paste("Polished overall KM figure:", here::here("report", "figures", "km_overall_curve_polished.png")),
+  paste("Polished sex KM figure:", here::here("report", "figures", "km_survival_by_sex_polished.png")),
+  paste("Cox hazard ratio figure:", here::here("report", "figures", "cox_hazard_ratio_plot.png")),
+  paste("Top findings table:", here::here("report", "tables", "cox_top_findings.csv"))
+)
+
+writeLines(
+  visual_log,
+  con = here::here("report", "visualization_polish_log.txt")
+)
+
+message("Visualization polish outputs saved to report/figures and report/tables.")
+message("Script 04 complete.")
