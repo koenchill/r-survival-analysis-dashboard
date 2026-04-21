@@ -1,0 +1,29 @@
+# R specific
+.Rhistory
+.RData
+.Ruserdata
+.Rproj.user/
+
+# renv
+renv/library/
+renv/staging/
+renv/sandbox/
+
+# Temporary files
+*.csv~
+*.xlsx~
+*.tmp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Large raw data (if needed)
+# data/raw/*.csv
+
+# Rendered outputs (keep final HTML in docs/ only)
+report/*.html
+report/*_files/
+
+# Plots are committed selectively
+# output/plots/*.png

@@ -1,0 +1,469 @@
+---
+title: "Clinical Survival Analysis Dashboard"
+subtitle: "SUPPORT2 Cohort — Outcomes, Risk Stratification, and Treatment Evaluation"
+author: "Joseph"
+date: today
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 3
+    toc-title: "Contents"
+    toc-location: left
+    number-sections: false
+    self-contained: true
+    code-fold: true
+    code-summary: "Show code"
+    fig-width: 10
+    fig-height: 6.5
+    fig-dpi: 150
+    embed-resources: true
+    page-layout: full
+execute:
+  echo: true
+  warning: false
+  message: false
+  cache: false
+---
+
+```{r setup}
+#| include: false
+library(tidyverse)
+library(survival)
+library(survminer)
+library(gtsummary)
+library(patchwork)
+library(ggtext)
+library(ggdist)
+library(ggrepel)
+library(scales)
+library(gt)
+library(here)
+
+# Load processed data and models
+df     <- readRDS(here("data", "processed", "support_clean.rds"))
+models <- readRDS(here("data", "processed", "model_objects.rds"))
+
+# Shared theme
+theme_clinical <- function(base_size = 12) {
+  theme_minimal(base_size = base_size) +
+    theme(
+      plot.title      = element_markdown(face = "bold", size = base_size + 2),
+      plot.subtitle   = element_text(color = "grey40", size = base_size - 1),
+      plot.caption    = element_text(color = "grey55", size = 9, hjust = 0),
+      axis.title      = element_text(size = base_size - 1, color = "grey30"),
+      panel.grid.minor = element_blank(),
+      panel.grid.major = element_line(color = "grey92"),
+      legend.position = "bottom",
+      plot.margin     = margin(12, 12, 12, 12)
+    )
+}
+
+clr_event  <- "#C0392B"
+clr_censor <- "#2980B9"
+```
+
+---
+
+## 🏥 Clinical Overview {.unnumbered}
+
+::: {.callout-note appearance="minimal"}
+**Dataset:** SUPPORT2 — *Study to Understand Prognoses and Preferences for Outcomes and Risks of Treatments*  
+**Source:** Knaus et al. (1995), *Annals of Internal Medicine* | Vanderbilt University Biostatistics  
+**Sample:** 1,500 critically ill hospitalized adults drawn from the full SUPPORT2 cohort
+:::
+
+```{r summary-kpis}
+#| echo: false
+
+n_patients  <- nrow(df)
+n_events    <- sum(df$event == 1)
+mort_rate   <- round(n_events / n_patients * 100, 1)
+med_surv    <- round(surv_median(models$km_overall)$median)
+c_index     <- round(models$c_index, 3)
+n_groups    <- nlevels(df$disease_group)
+```
+
+:::: {.columns}
+
+::: {.column width="20%"}
+**`r n_patients`**  
+Total Patients
+:::
+
+::: {.column width="20%"}
+**`r n_events`**  
+Total Deaths
+:::
+
+::: {.column width="20%"}
+**`r mort_rate`%**  
+Mortality Rate
+:::
+
+::: {.column width="20%"}
+**`r med_surv` days**  
+Median Survival
+:::
+
+::: {.column width="20%"}
+**`r c_index`**  
+C-Index (Cox)
+:::
+
+::::
+
+---
+
+## 👥 Patient Distribution
+
+### Population Profile
+
+```{r patient-profile-table}
+df %>%
+  select(age, sex, disease_group, comorbidities, event) %>%
+  mutate(
+    event = factor(event, labels = c("Censored", "Died")),
+    age   = as.numeric(age)
+  ) %>%
+  tbl_summary(
+    by         = event,
+    label = list(
+      age           ~ "Age (years)",
+      sex           ~ "Sex",
+      disease_group ~ "Disease Group",
+      comorbidities ~ "Comorbidities (n)"
+    ),
+    statistic = list(
+      all_continuous()  ~ "{mean} ({sd})",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    missing = "no"
+  ) %>%
+  add_overall() %>%
+  add_p() %>%
+  bold_labels() %>%
+  modify_caption("**Table 1. Baseline Characteristics by Outcome**") %>%
+  as_gt() %>%
+  tab_options(table.font.size = "small")
+```
+
+### Disease Group Distribution
+
+```{r bar-disease}
+df %>%
+  mutate(outcome = factor(event, labels = c("Survived / Censored", "Died"))) %>%
+  count(disease_group, outcome) %>%
+  mutate(disease_group = fct_reorder(disease_group, n, sum)) %>%
+  ggplot(aes(x = disease_group, y = n, fill = outcome)) +
+  geom_col(width = 0.7, alpha = 0.9) +
+  geom_text(aes(label = n), position = position_stack(vjust = 0.5),
+            size = 3, color = "white", fontface = "bold") +
+  scale_fill_manual(values = c("Survived / Censored" = clr_censor, "Died" = clr_event)) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  labs(
+    title    = "**Patient Count by Primary Diagnosis**",
+    subtitle = "Stacked by survival outcome",
+    x = NULL, y = "Number of Patients", fill = "Outcome",
+    caption  = "Source: SUPPORT2 | n = 1,500"
+  ) +
+  theme_clinical()
+```
+
+### Age and Survival Time Distributions
+
+```{r age-survival-dist}
+p_age <- df %>%
+  mutate(outcome = factor(event, labels = c("Censored", "Died"))) %>%
+  ggplot(aes(x = outcome, y = age, fill = outcome, color = outcome)) +
+  stat_halfeye(adjust = 0.8, width = 0.55, justification = -0.25,
+               .width = c(0.5, 0.9), alpha = 0.7) +
+  geom_boxplot(width = 0.15, outlier.shape = NA, color = "grey30", alpha = 0.5) +
+  scale_fill_manual(values  = c("Censored" = clr_censor, "Died" = clr_event)) +
+  scale_color_manual(values = c("Censored" = clr_censor, "Died" = clr_event)) +
+  labs(title = "**Age by Outcome**", x = NULL, y = "Age (years)") +
+  theme_clinical() + theme(legend.position = "none")
+
+p_surv_time <- df %>%
+  ggplot(aes(x = survival_time)) +
+  geom_histogram(aes(fill = survival_time > median(survival_time, na.rm = TRUE)),
+                 bins = 35, color = "white", linewidth = 0.2, alpha = 0.85) +
+  geom_vline(xintercept = median(df$survival_time, na.rm = TRUE),
+             linetype = "dashed", color = clr_event, linewidth = 0.9) +
+  scale_fill_manual(values = c("FALSE" = clr_censor, "TRUE" = "#27AE60"),
+                    guide = "none") +
+  scale_x_continuous(labels = comma) +
+  labs(title = "**Survival Time Distribution**",
+       x = "Survival Time (days)", y = "Count",
+       subtitle = paste0("Median = ", round(median(df$survival_time, na.rm=TRUE)), " days")) +
+  theme_clinical()
+
+p_age | p_surv_time
+```
+
+> **Interpretation:** Patients who died tended to be older (median ~`r round(median(df$age[df$event==1], na.rm=TRUE))` vs. ~`r round(median(df$age[df$event==0], na.rm=TRUE))` years for censored). The survival time distribution is right-skewed, with many early deaths and a long tail of survivors.
+
+---
+
+## 📉 Kaplan-Meier Survival Analysis
+
+### Overall Survival
+
+```{r km-overall}
+ggsurvplot(
+  fit        = models$km_overall,
+  data       = df,
+  conf.int   = TRUE,
+  risk.table = TRUE,
+  risk.table.height = 0.25,
+  surv.median.line  = "hv",
+  palette    = "#2C3E50",
+  xlab       = "Time (days)",
+  ylab       = "Survival Probability",
+  title      = "Overall Survival — SUPPORT2 Cohort",
+  subtitle   = paste0("n = ", nrow(df), " | Events = ", sum(df$event),
+                      " | Median survival = ", med_surv, " days"),
+  ggtheme    = theme_clinical()
+)
+```
+
+> **Interpretation:** The survival curve shows a rapid initial decline in the first 100 days, followed by a slower decrease among longer-term survivors. Median survival was **`r med_surv` days**, reflecting the critically ill nature of this cohort. Confidence intervals widen over time as fewer patients remain at risk.
+
+### Survival by Sex
+
+```{r km-sex}
+ggsurvplot(
+  fit        = models$km_sex,
+  data       = df,
+  conf.int   = TRUE,
+  pval       = TRUE,
+  pval.method = TRUE,
+  risk.table = TRUE,
+  risk.table.height = 0.25,
+  surv.median.line  = "hv",
+  palette    = c("#2980B9", "#E74C3C"),
+  legend.labs = levels(df$sex),
+  xlab       = "Time (days)",
+  ylab       = "Survival Probability",
+  title      = "Survival by Sex",
+  ggtheme    = theme_clinical()
+)
+```
+
+> **Interpretation:** Log-rank testing reveals `r ifelse(models$pval_sex < 0.05, "a statistically significant", "no statistically significant")` difference in survival between male and female patients (p = `r formatC(models$pval_sex, format = "e", digits = 2)`).
+
+### Survival by Disease Group
+
+```{r km-disease}
+ggsurvplot(
+  fit        = models$km_disease,
+  data       = df,
+  conf.int   = FALSE,
+  pval       = TRUE,
+  risk.table = TRUE,
+  risk.table.height = 0.30,
+  surv.median.line  = "h",
+  palette    = "Dark2",
+  xlab       = "Time (days)",
+  ylab       = "Survival Probability",
+  title      = "Survival by Primary Disease Group",
+  ggtheme    = theme_clinical(),
+  legend     = "right"
+)
+```
+
+> **Interpretation:** Disease groups show markedly different survival trajectories (log-rank p = `r formatC(models$pval_disease, format = "e", digits = 2)`). This confirms that primary diagnosis is a major prognostic driver and should be included in any risk adjustment model.
+
+---
+
+## ⚖️ Risk Stratification
+
+### Predicted Risk Groups
+
+Patients were stratified into three equal-sized groups using the linear predictor from the Cox model (log hazard score). This score incorporates age, sex, disease group, comorbidities, creatinine, blood pressure, heart rate, and treatment intensity.
+
+```{r risk-group-table}
+df %>%
+  filter(!is.na(risk_group)) %>%
+  group_by(risk_group) %>%
+  summarise(
+    n              = n(),
+    deaths         = sum(event == 1),
+    mortality_pct  = round(deaths / n * 100, 1),
+    median_survival = round(median(survival_time, na.rm = TRUE)),
+    median_age      = round(median(age, na.rm = TRUE)),
+    .groups = "drop"
+  ) %>%
+  gt() %>%
+  cols_label(
+    risk_group      = "Risk Group",
+    n               = "Patients",
+    deaths          = "Deaths",
+    mortality_pct   = "Mortality (%)",
+    median_survival = "Median Survival (days)",
+    median_age      = "Median Age"
+  ) %>%
+  tab_header(title = md("**Table 2. Summary by Predicted Risk Group**")) %>%
+  data_color(
+    columns  = mortality_pct,
+    palette  = c("#27AE60", "#F39C12", "#C0392B")
+  ) %>%
+  tab_options(table.font.size = "small")
+```
+
+### Kaplan-Meier by Risk Group
+
+```{r km-risk}
+ggsurvplot(
+  fit        = models$km_risk,
+  data       = df,
+  conf.int   = TRUE,
+  pval       = TRUE,
+  risk.table = TRUE,
+  risk.table.height = 0.25,
+  surv.median.line  = "hv",
+  palette    = c("#27AE60", "#F39C12", "#C0392B"),
+  legend.labs = c("Low Risk", "Moderate Risk", "High Risk"),
+  xlab       = "Time (days)",
+  ylab       = "Survival Probability",
+  title      = "Survival by Predicted Risk Group",
+  subtitle   = paste0("Log-rank p = ", formatC(models$pval_risk, format = "e", digits = 2)),
+  ggtheme    = theme_clinical()
+)
+```
+
+> **Interpretation:** The three predicted risk groups show clearly separated survival curves, validating the Cox model's discriminatory ability. High-risk patients have a median survival of roughly half that of low-risk patients. The log-rank test confirms these differences are statistically significant (p = `r formatC(models$pval_risk, format = "e", digits = 2)`).
+
+### Risk Distribution Profile
+
+```{r risk-raincloud}
+df %>%
+  filter(!is.na(risk_group)) %>%
+  ggplot(aes(x = risk_group, y = survival_time,
+             fill = risk_group, color = risk_group)) +
+  stat_halfeye(adjust = 0.7, width = 0.55, justification = -0.25,
+               .width = c(0.5, 0.9), alpha = 0.75) +
+  geom_boxplot(width = 0.15, outlier.shape = NA,
+               color = "grey25", alpha = 0.5) +
+  scale_fill_manual(values = c(
+    "Low Risk" = "#27AE60", "Moderate Risk" = "#F39C12", "High Risk" = "#C0392B")) +
+  scale_color_manual(values = c(
+    "Low Risk" = "#27AE60", "Moderate Risk" = "#F39C12", "High Risk" = "#C0392B")) +
+  scale_y_continuous(labels = comma) +
+  labs(
+    title    = "**Survival Time Distribution by Predicted Risk Group**",
+    subtitle = "Half-violin = density | Box = median and IQR",
+    x = "Risk Group", y = "Survival Time (days)",
+    caption = "Visualization: ggdist"
+  ) +
+  theme_clinical() + theme(legend.position = "none")
+```
+
+---
+
+## 🔬 Cox Proportional Hazards Model
+
+### Model Summary Table
+
+```{r cox-table}
+models$cox_tbl %>%
+  as_gt() %>%
+  tab_options(table.font.size = "small")
+```
+
+### Hazard Ratio Forest Plot
+
+```{r forest-plot}
+broom::tidy(models$cox_model, exponentiate = TRUE, conf.int = TRUE) %>%
+  filter(!str_detect(term, "Intercept")) %>%
+  mutate(
+    term      = str_replace_all(term, "disease_group", "Dx: "),
+    term      = str_replace_all(term, "sex",           "Sex: "),
+    term      = factor(term, levels = rev(term)),
+    sig       = p.value < 0.05,
+    direction = ifelse(estimate > 1, "Increased risk", "Decreased risk")
+  ) %>%
+  ggplot(aes(x = estimate, y = term, color = direction, alpha = sig)) +
+  geom_vline(xintercept = 1, linetype = "dashed", color = "grey50") +
+  geom_errorbarh(aes(xmin = conf.low, xmax = conf.high),
+                 height = 0.3, linewidth = 0.7) +
+  geom_point(size = 3.5) +
+  scale_x_log10(breaks = c(0.5, 0.75, 1.0, 1.5, 2.0, 3.0)) +
+  scale_color_manual(values = c("Increased risk" = "#C0392B",
+                                "Decreased risk" = "#27AE60")) +
+  scale_alpha_manual(values = c("TRUE" = 1, "FALSE" = 0.4), guide = "none") +
+  labs(
+    title    = "**Cox Model: Hazard Ratios with 95% CI**",
+    subtitle = "Log scale | Faded = non-significant (p ≥ 0.05) | Reference line = HR of 1.0",
+    x = "Hazard Ratio (log scale)", y = NULL, color = "Effect",
+    caption = "Source: SUPPORT2 | Cox PH model with Efron tie-handling"
+  ) +
+  theme_clinical() + theme(legend.position = "top")
+```
+
+### Proportional Hazards Assumption
+
+```{r ph-test}
+ph_result <- models$ph_test
+ph_df <- as.data.frame(ph_result$table)
+ph_global_p <- round(ph_df["GLOBAL", "p"], 4)
+
+ph_df %>%
+  rownames_to_column("term") %>%
+  mutate(across(where(is.numeric), ~ round(., 4))) %>%
+  gt() %>%
+  cols_label(term = "Term", chisq = "Chi-sq", df = "df", p = "p-value") %>%
+  tab_header(title = md("**Table 3. Schoenfeld Residuals Test (PH Assumption)**"),
+             subtitle = md(paste0("Global p = **", ph_global_p, "**"))) %>%
+  tab_options(table.font.size = "small") %>%
+  tab_style(
+    style = cell_fill(color = "#FEF9E7"),
+    locations = cells_body(rows = p < 0.05)
+  )
+```
+
+> **Interpretation:** The global Schoenfeld test p-value of `r ph_global_p` `r ifelse(ph_global_p > 0.05, "does not indicate a violation", "suggests a potential violation")` of the proportional hazards assumption. `r ifelse(ph_global_p > 0.05, "We proceed with the Cox model interpretation with confidence.", "Variables with low p-values should be investigated for time-varying effects.")`
+
+---
+
+## 📋 Key Findings
+
+::: {.callout-important}
+### Clinical Takeaways
+
+1. **Overall mortality** in this critically ill cohort was **`r mort_rate`%**, with a median survival of **`r med_surv` days** from study entry.
+
+2. **Disease group is the strongest prognostic driver.** Patients' primary diagnosis category separates survival curves significantly (log-rank p = `r formatC(models$pval_disease, format="e", digits=2)`).
+
+3. **The Cox model discriminates well** (C-index = `r c_index`), meaning it correctly ranks a randomly selected dying patient as higher risk than a randomly selected survivor approximately `r round(c_index * 100)`% of the time.
+
+4. **High-risk patients** identified by the model have survival probabilities roughly half those of low-risk patients at any given time point — a finding that could support earlier palliative care consultation or intensified monitoring.
+
+5. **Serum creatinine** (kidney function marker) emerges as a significant predictor of mortality after adjusting for other factors, consistent with existing literature on multi-organ dysfunction in critical illness.
+:::
+
+::: {.callout-warning}
+### Limitations
+
+- This is a **cross-sectional sample** of 1,500 drawn from the full SUPPORT2 cohort; results should be validated on the full dataset.
+- The **crude risk score** is derived from the same data used to fit the model (training concordance only) — external validation is required before clinical deployment.
+- **Missing data** in some clinical variables was handled by complete-case analysis; multiple imputation was not implemented.
+- This analysis is **exploratory and descriptive** — no causal claims about treatment effects should be drawn from Cox hazard ratios alone.
+:::
+
+---
+
+## 🔧 Technical Information
+
+```{r session-info}
+#| code-fold: false
+cat("Analysis conducted in R version", R.version$major, ".", R.version$minor, "\n")
+cat("Report rendered:", format(Sys.time(), "%Y-%m-%d %H:%M"), "\n")
+cat("Data source: hbiostat.org/data (Vanderbilt Biostatistics)\n")
+cat("Key packages: tidyverse, survival, survminer, gtsummary, ggdist, patchwork\n")
+```
+
+---
+
+*Data obtained from <https://hbiostat.org/data> courtesy of the Vanderbilt University Department of Biostatistics.*
