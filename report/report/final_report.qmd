@@ -1,0 +1,32 @@
+---
+title: "SUPPORT2 Survival Analysis Dashboard Report"
+format:
+  html:
+    toc: true
+    number-sections: true
+    theme: cosmo
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+# Project Overview
+
+This report presents an end to end survival analysis workflow using the SUPPORT2 clinical dataset. The objective is to demonstrate a reproducible R pipeline for loading, cleaning, profiling, modeling, and visualizing time to event data.
+
+# Dataset Summary
+
+The cleaned dataset was prepared from the SUPPORT2 source and sampled for analysis readiness.
+
+```{r}
+library(readr)
+library(dplyr)
+library(here)
+
+overall_summary <- readr::read_csv(
+  here::here("report", "tables", "overall_summary.csv"),
+  show_col_types = FALSE
+)
+
+overall_summary
