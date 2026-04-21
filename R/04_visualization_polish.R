@@ -4,48 +4,8 @@
 
 options(stringsAsFactors = FALSE)
 
-user_lib <- Sys.getenv("R_LIBS_USER")
-if (!nzchar(user_lib)) {
-  user_lib <- file.path(
-    Sys.getenv("USERPROFILE"),
-    "Documents",
-    "R",
-    "win-library",
-    paste(R.version$major, strsplit(R.version$minor, "\\.")[[1]][1], sep = ".")
-  )
-  Sys.setenv(R_LIBS_USER = user_lib)
-}
-
-if (!dir.exists(user_lib)) {
-  dir.create(user_lib, recursive = TRUE, showWarnings = FALSE)
-}
-
-.libPaths(c(user_lib, .libPaths()))
-
-required_packages <- c(
-  "survival",
-  "survminer",
-  "dplyr",
-  "readr",
-  "ggplot2",
-  "here",
-  "tibble"
-)
-
-install_if_missing <- function(packages) {
-  installed <- rownames(installed.packages())
-  missing_packages <- packages[!packages %in% installed]
-  if (length(missing_packages) > 0) {
-    install.packages(
-      missing_packages,
-      repos = "https://cloud.r-project.org",
-      lib = user_lib
-    )
-  }
-}
-
-install_if_missing(required_packages)
-invisible(lapply(required_packages, library, character.only = TRUE))
+library(here)
+source(here::here("R", "00_session_info.R"))
 
 dir.create(here::here("report"), showWarnings = FALSE, recursive = TRUE)
 dir.create(here::here("report", "figures"), showWarnings = FALSE, recursive = TRUE)
@@ -78,10 +38,12 @@ plot_km_overall <- survminer::ggsurvplot(
   risk.table = TRUE,
   conf.int = TRUE,
   censor = TRUE,
+  palette = project_palette["Primary Blue"],
+  ggtheme = theme_project(),
+  risk.table.height = 0.22,
   title = "Overall Survival Probability",
   xlab = "Time",
-  ylab = "Survival Probability",
-  ggtheme = ggplot2::theme_minimal()
+  ylab = "Survival Probability"
 )
 
 ggplot2::ggsave(
@@ -89,7 +51,8 @@ ggplot2::ggsave(
   plot = plot_km_overall$plot,
   width = 8,
   height = 6,
-  dpi = 300
+  dpi = 300,
+  bg = "white"
 )
 
 if ("sex" %in% names(df) && !all(is.na(df$sex))) {
@@ -97,8 +60,20 @@ if ("sex" %in% names(df) && !all(is.na(df$sex))) {
     dplyr::filter(!is.na(sex))
 
   if (nrow(df_sex) > 0 && length(unique(df_sex$sex)) > 1) {
-    surv_object_sex <- survival::Surv(df_sex$survival_time, df_sex$event)
+    surv_object_sex <- survival::Surv(
+      time = df_sex$survival_time,
+      event = df_sex$event
+    )
+
     km_sex <- survival::survfit(surv_object_sex ~ sex, data = df_sex)
+
+    sex_levels <- levels(droplevels(df_sex$sex))
+    sex_palette <- c(
+      "Male" = project_palette["Primary Blue"],
+      "Female" = project_palette["Orange"]
+    )
+
+    sex_palette <- sex_palette[sex_levels]
 
     plot_km_sex <- survminer::ggsurvplot(
       fit = km_sex,
@@ -107,11 +82,13 @@ if ("sex" %in% names(df) && !all(is.na(df$sex))) {
       conf.int = TRUE,
       pval = TRUE,
       censor = TRUE,
+      palette = unname(sex_palette),
+      ggtheme = theme_project(),
+      risk.table.height = 0.22,
       title = "Survival Probability by Sex",
       xlab = "Time",
       ylab = "Survival Probability",
-      legend.title = "Sex",
-      ggtheme = ggplot2::theme_minimal()
+      legend.title = "Sex"
     )
 
     ggplot2::ggsave(
@@ -119,7 +96,8 @@ if ("sex" %in% names(df) && !all(is.na(df$sex))) {
       plot = plot_km_sex$plot,
       width = 8,
       height = 6,
-      dpi = 300
+      dpi = 300,
+      bg = "white"
     )
   }
 }
@@ -130,29 +108,38 @@ cox_plot_data <- cox_results %>%
     term = factor(term, levels = rev(term))
   )
 
+term_colors <- rep(unname(project_palette), length.out = nrow(cox_plot_data))
+names(term_colors) <- levels(cox_plot_data$term)
+
 cox_hr_plot <- ggplot2::ggplot(
   cox_plot_data,
-  ggplot2::aes(x = hazard_ratio, y = term)
+  ggplot2::aes(x = hazard_ratio, y = term, color = term)
 ) +
-  ggplot2::geom_point() +
+  ggplot2::geom_point(size = 3, show.legend = FALSE) +
   ggplot2::geom_errorbarh(
     ggplot2::aes(xmin = lower_ci, xmax = upper_ci),
-    height = 0.2
+    height = 0.2,
+    linewidth = 0.8,
+    show.legend = FALSE
   ) +
-  ggplot2::geom_vline(xintercept = 1, linetype = "dashed") +
+  ggplot2::geom_vline(
+    xintercept = 1,
+    linetype = "dashed",
+    color = project_palette["Gray"]
+  ) +
+  ggplot2::scale_color_manual(values = term_colors) +
   ggplot2::labs(
     title = "Cox Model Hazard Ratios",
     x = "Hazard Ratio",
     y = "Model Term"
   ) +
-  ggplot2::theme_minimal()
+  theme_project()
 
-ggplot2::ggsave(
-  filename = here::here("report", "figures", "cox_hazard_ratio_plot.png"),
-  plot = cox_hr_plot,
+save_project_plot(
+  cox_hr_plot,
+  here::here("report", "figures", "cox_hazard_ratio_plot.png"),
   width = 9,
-  height = 6,
-  dpi = 300
+  height = 6
 )
 
 top_findings <- cox_results %>%
